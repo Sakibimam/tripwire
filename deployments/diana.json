@@ -1,0 +1,21 @@
+{
+  "chainId": 9800,
+  "network": "qorechain-diana",
+  "explorer": "https://explore.qore.network",
+  "CanaryRegistry": {
+    "address": "0x2cbd007ddaceec564f8964be215fc9d3e518453b",
+    "deployTx": "0x0a006625958878bc6860121f5a65d1722df7e035580ecab8cc990c5ac8283a56"
+  },
+  "TripwireFactory": {
+    "address": "0xd6daebdfa778b414b36b29c66a2e1dc501bfc972",
+    "deployTx": "0xdea3b83da3eeae85d64ec131ba7465597e829a1b01dac50b1f0276b2db825a7e"
+  },
+  "TripwireVault": {
+    "address": "0x3a9553c1ad20d4b384a8a4ab889a542b99828188",
+    "deployTx": "0x3278d9c3be9128130fad306f0726e182e35893206de1a86c376611054e655024"
+  },
+  "CanaryPausedBridge": {
+    "address": "0xee042dc131d4d911a894e9e865f5640dca32df73",
+    "deployTx": "0xb2cb4d74dad2f2ae261d58a242c643f7cdbe5131f25cb29c2d47bafcac17cdf3"
+  }
+}
