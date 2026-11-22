@@ -273,7 +273,6 @@ async function renderSandbox() {
       h("a", { href: "#", onclick: (e: Event) => { e.preventDefault(); if (bal > 0n && !confirm(`This sandbox vault still holds ${qor(bal)}. Starting over sets it aside: its keys stay in this browser, but this page will no longer show it. Start over anyway?`)) return; try { archiveSandbox(); } catch (err) { return note("no", "Start over", reason(err)); } sandbox = undefined; renderSandbox(); } }, "Start over"))) : "",
     h("div", { class: "steps" },
       step("1. Create a sandbox", "Deploys a rehearsal registry and an empty vault you own. Cap 0.5 QOR, 0.05 QOR after the drill.", "Create", !s, !!s, async () => {
-        archiveSandbox();
         const canaryKey = generatePrivateKey(), pqSeed = toHex(crypto.getRandomValues(new Uint8Array(32)));
         const rc = await act("Create sandbox", addr.factory, encodeFunctionData({ abi, functionName: "createSandbox",
           args: [privateKeyToAccount(canaryKey).address, parseEther("0.5"), parseEther("0.05"), 86400n] }), { gas: 4_000_000n });
@@ -284,6 +283,9 @@ async function renderSandbox() {
             if (ev.eventName === "VaultCreated") sandbox = { owner: account!, factory: addr.factory, vault: ev.args.vault, registry: ev.args.registry, canaryKey, pqSeed };
           } catch { /* not ours */ }
         }
+        // Only now, with the new vault on chain and still empty, does an earlier saved sandbox move to the archive.
+        if (!sandbox) return;
+        try { archiveSandbox(); } catch (err) { sandbox = undefined; throw err; }
         localStorage.setItem("tripwire.sandbox", JSON.stringify(sandbox));
       }),
       step("2. Enroll a post-quantum key", "Your browser makes an ML-DSA-87 key; the chain checks you hold it. The vault takes no deposit before this, so 1 QOR goes in with it.", "Enroll", !!s && !armed, armed, async () => {
