@@ -1,5 +1,56 @@
 # Tripwire
 
+**A broken hot key costs your treasury its daily cap, not the treasury.** For the treasury lead
+of a DAO or protocol holding funds on QoreChain: your ordinary (secp256k1) key keeps paying
+day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs
+your ML-DSA-87 key, checked by QoreChain's own `pqcVerify` precompile. The moment anyone proves
+on chain that secp256k1 is broken, the ordinary key drops to zero.
+
+## Worst case, in numbers
+
+The live vault has a **1 QOR cap and a 1-day period**. Windows start on the first spend after
+expiry, not at midnight. [Foundry rolling-period bound test](test/BoundedLoss.t.sol).
+
+| Scenario | Maximum ordinary-key loss / authority |
+|---|---|
+| Forged ordinary key, attacker stays quiet | **2 QOR in any 24 hours**, then 1 QOR per day until you move the rest with ML-DSA-87; over n periods, at most (n+1) QOR |
+| Break proven on chain, level 2 | **0 QOR** from the ordinary key |
+| Owner, post-quantum key and caps | Attacker can change none at any level: owner/key changes need ML-DSA-87; caps and period are immutable |
+| Anything above the cap | Only an ML-DSA-87 signature |
+
+**Tripwire does not detect or alert on a quiet break.** These are bounds, not early warning.
+
+## The two receipts that matter
+
+Both are real level-2 transactions in the proof sandbox. **Explorer note: click Testnet at the
+top; the explorer opens on Mainnet.** EVM hashes below are for RPC / `cast receipt`; explorer
+links use the corresponding native transaction hash.
+
+- **B10: refused, receipt status 0.** Ordinary key tries 0.001 QOR at level 2;
+  `OverCap(1000000000000000, 0)`.
+  [Explorer · select Testnet](https://explore.qore.network/tx/3E738317617608A452C8BB6E38F0EAAF9363454B7F51FB5EF61ED513F000A16C).
+  EVM hash: `0xdaee06f4e59934b45875973da924dfd2556a3c9f00fd88a96a21f88be09adf95`.
+- **B11: accepted, status 1.** 1.5 QOR released at level 2 with ML-DSA-87 (`pqcVerify`).
+  [Explorer · select Testnet](https://explore.qore.network/tx/862AB59D3C6974877427CC2871936956A804DBE64445A742FD716E8A98C30C07).
+  EVM hash: `0x14cf6d1cac51d27e1976acb23b19aca633cd97e340243b569c70d16782c9ec8f`.
+
+```sh
+cast receipt 0xdaee06f4e59934b45875973da924dfd2556a3c9f00fd88a96a21f88be09adf95 --rpc-url https://evm-testnet.qore.host
+cast receipt 0x14cf6d1cac51d27e1976acb23b19aca633cd97e340243b569c70d16782c9ec8f --rpc-url https://evm-testnet.qore.host
+```
+
+## What is new next to Qanary
+
+| | Tripwire | [Qanary](https://github.com/RaYYeR220/qanary#readme) |
+|---|---|---|
+| Chain and verifier | QoreChain's native `pqcVerify` precompile; ML-DSA-87, the strongest ML-DSA level | Arbitrum One and ApeChain; ML-DSA-44/65 and Falcon-512 with Stylus or Solidity verifier contracts |
+| Lowest rung | A 40-bit drill curve your browser breaks in about a second; sandbox registries only | secp160r1 (160-bit) |
+| Scope | One vault for native QOR with one owner key; smaller on purpose | Broader: ERC-7579 account modules, Safe owner module, per-asset caps, passkeys |
+
+What is new here is the chain's own verifier at ML-DSA-87, and an alarm anyone can rehearse end
+to end with real transactions in a sandbox where they hold the rung-2 key. Qanary did the
+canary-vault idea first.
+
 A post-quantum treasury vault on QoreChain. It watches two public keys that nobody holds. When
 someone proves on chain that they broke one, the vault's ordinary (secp256k1) key can spend less,
 then nothing, and only an ML-DSA-87 signature checked by QoreChain's native `pqcVerify` precompile
@@ -27,8 +78,8 @@ Levels only go up. There is no admin, no oracle and no upgrade path.
 - It does not detect an attacker who breaks secp256k1 and stays silent. It reacts to a break that
   somebody demonstrates on this registry, and that is all it can do.
 - It is not a guarantee of early warning. A real attacker may go for funded keys before the canary.
-- Below the cap, the ordinary key is trusted. The cap is the most a forged ordinary key can take
-  per period before the alarm (up to twice the cap across a period boundary).
+- Below the cap, the ordinary key is trusted. For the live 1 QOR/day vault, a quiet forged key
+  can take at most 2 QOR in any 24 hours, then 1 QOR per day; at level 2 it can take 0.
 - Rung 1 is a drill, and only in sandboxes. A 40-bit curve falls to a laptop in a second and says
   nothing about quantum computers; it exists so the whole alarm path can be rehearsed for real.
 - A signed post-quantum authorisation can be submitted by anyone until it expires or is cancelled.
@@ -122,9 +173,8 @@ The canary idea is not ours. Tripwire builds on:
 - [QCAP](https://delvingbitcoin.org/t/qcap-a-bitcoin-native-quantum-canary-alert/2498), a Bitcoin-native canary proposal.
 - QoreChain's [workshop vault](https://github.com/qorechain/build-before-qday/tree/main/workshop-2), whose `pqcVerify` and EVM-window patterns `scripts/window.ts` follows.
 
-What is new here: a treasury that acts on the canary by itself with a graded response, a
-post-quantum path that stays open at every level, a drill rung that makes the alarm testable, and
-a second contract reading the same registry.
+See [What is new next to Qanary](#what-is-new-next-to-qanary) above for the specific differences;
+the canary-vault idea and graded response are prior work, not Tripwire's invention.
 
 ## License and AI use
 
