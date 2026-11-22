@@ -11,7 +11,7 @@
  * Refusals are sent as real transactions with a fixed gas limit, so each has a failed receipt.
  * Needs a live EVM window with about 25 transactions (see scripts/window.ts).
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { decodeEventLog, encodeFunctionData, keccak256, parseAbi, parseEther, toHex, decodeErrorResult, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, sign } from "viem/accounts";
@@ -62,6 +62,7 @@ function vaultKey(vault: string): PqKey {
     return { publicKey: Buffer.from(j.publicKey, "hex"), secretKey: Buffer.from(j.secretKey, "hex") };
   }
   const k = generatePqcKeypair();
+  mkdirSync(`${homedir()}/.tripwire-secrets`, { recursive: true, mode: 0o700 });
   writeFileSync(f, JSON.stringify({ publicKey: Buffer.from(k.publicKey).toString("hex"), secretKey: Buffer.from(k.secretKey).toString("hex") }), { mode: 0o600 });
   return k;
 }
@@ -69,8 +70,11 @@ const CHAIN = 9800n;
 const DRILL_KEY = 434542907273n; // found by tools/gen_drill_curve.py --break in about a second
 type Step = { part: string; what: string; expect: string; status: string; reason?: string; tx: Hex };
 // Steps are saved as they land, so an interrupted run resumes after Part A instead of repeating it.
-const steps: Step[] = existsSync("deployments/proof.json")
-  ? (JSON.parse(readFileSync("deployments/proof.json", "utf8")).steps as Step[]).filter((s) => s.part === "A")
+// Saved Part A steps count only for the vault they were sent to; a redeploy starts Part A again.
+const saved = existsSync("deployments/proof.json") ? JSON.parse(readFileSync("deployments/proof.json", "utf8")) : undefined;
+const savedVault: string | undefined = saved?.vault ?? saved?.canonical?.vault;
+const steps: Step[] = savedVault?.toLowerCase() === String(dep.TripwireVault.address).toLowerCase()
+  ? (saved.steps as Step[]).filter((s) => s.part === "A")
   : [];
 const partADone = steps.length > 0;
 
@@ -92,7 +96,7 @@ async function send(part: string, what: string, expect: "success" | "refused", t
   const status = rc.status === "success" ? "success" : "refused";
   if (status === expect) steps.push({ part, what, expect, status, reason, tx: hash });
   console.log(`${status === expect ? "ok  " : "BAD "} [${part}] ${what}: ${status}${reason ? " (" + reason + ")" : ""} ${hash}`);
-  writeFileSync("deployments/proof.json", JSON.stringify({ steps }, null, 2) + "\n");
+  writeFileSync("deployments/proof.json", JSON.stringify({ vault: dep.TripwireVault.address, steps }, null, 2) + "\n");
   if (status !== expect) throw new Error(`expected ${expect}`);
   await new Promise((r) => setTimeout(r, 2500));
   return rc;
