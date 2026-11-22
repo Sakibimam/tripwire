@@ -338,14 +338,14 @@ function qanaryComparison() {
 }
 
 function worstCase() {
-  const quiet = h("p", {}, "If someone forges the ordinary key and stays quiet: at most 2 × capNormal in any one period, then one cap per period until you move the rest with ML-DSA-87. Live cap and period unavailable; reading Diana…");
+  const quiet = h("p", {}, "Compromise that stays quiet (no break proof accepted on chain): at most 2 × capNormal in any one period, then one cap per period until you move the rest with ML-DSA-87. Reading the live vault's configuration from Diana…");
   void Promise.all([read<bigint>(addr.vault, "capNormal"), read<bigint>(addr.vault, "period")]).then(([cap, period]) => {
     const duration = `${Number(period) / 3600} hours`;
-    quiet.textContent = `If someone forges the ordinary key and stays quiet: at most ${qor(2n * cap)} in any ${duration} (2 × cap), then ${qor(cap)} per ${duration}, until you move the rest with ML-DSA-87. Windows start on a spend, not at midnight.`;
-  }).catch(() => { quiet.textContent = "Diana RPC unavailable. A quiet forged ordinary key can take at most 2 × capNormal in any one period, then one cap per period until you move the rest with ML-DSA-87. Read capNormal() and period() from the live vault for its numbers."; });
+    quiet.textContent = `Compromise that stays quiet (no break proof accepted on chain): at most 2 × cap per period, then 1 cap per period, until you move the rest with ML-DSA-87. With the live vault's configuration (cap ${qor(cap)}, period ${duration}) that is ${qor(2n * cap)} in any ${duration}, then ${qor(cap)} per ${duration}. A balance inside the cap can be lost entirely, and a larger one drains over successive periods if nobody acts. Windows start on a spend, not at midnight.`;
+  }).catch(() => { quiet.textContent = "Diana RPC unavailable. Compromise that stays quiet (no break proof accepted on chain): at most 2 × capNormal in any one period, then one cap per period until you move the rest with ML-DSA-87; a balance inside the cap can be lost entirely. Read capNormal() and period() from the live vault for its configuration."; });
   return h("section", {}, h("h2", {}, "Worst case, in numbers"), h("div", { class: "card" }, quiet,
     h("p", { class: "note" }, "Tripwire does not detect or alert on a quiet break. ", link(`${REPO}/blob/main/test/BoundedLoss.t.sol`, "Foundry proof of the rolling-period bound")),
-    h("p", {}, "After a break is proven on chain (level 2): 0 from the ordinary key."),
+    h("p", {}, "Public break proof accepted on chain (level 2): 0 from the ordinary key, from that block on."),
     h("p", {}, "Owner, post-quantum key and caps: the attacker can change none of them at any level. Owner and key changes need ML-DSA-87; caps and period are immutable."),
     h("p", {}, "Anything above the cap: only an ML-DSA-87 signature.")));
 }
@@ -355,7 +355,7 @@ document.getElementById("app")!.append(
   h("header", { class: "top" }, h("div", { class: "brand" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"), walletBtn),
   h("main", {},
     h("div", { class: "hero" },
-      h("h1", {}, "A forged hot key takes at most twice its daily cap in any 24 hours, never the treasury."),
+      h("h1", {}, "Limit what a compromised treasury key can spend."),
       h("p", { class: "lede" }, "For the treasury lead of a DAO or protocol holding funds on QoreChain. Your ordinary (secp256k1) key keeps paying day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs your ML-DSA-87 key, checked by QoreChain's own pqcVerify precompile. The moment anyone proves on chain that secp256k1 is broken, the ordinary key drops to zero.")),
     worstCase(),
     keyReceipts(),
