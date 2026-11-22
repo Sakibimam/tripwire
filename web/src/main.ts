@@ -45,8 +45,8 @@ async function busy(btn: HTMLButtonElement, f: () => Promise<void>, out?: HTMLEl
 }
 
 // ---------------------------------------------------------------- live status
-const liveStatus = h("div");
-const statusBox = h("div", {}, liveStatus,
+const liveStatus = h("div", {}, h("p", { class: "note" }, "Reading contract state from Diana…"));
+const statusBox = h("div", { class: "vault-status" }, liveStatus,
   h("p", { class: "note" }, "Read live from Diana (chain 9800). Vault ", link(addrUrl(addr.vault), short(addr.vault)), ", registry ", link(addrUrl(addr.registry), short(addr.registry)), "."));
 const levelNames = [
   ["Normal", "Both canary keys are intact. The ordinary key spends up to the full cap."],
@@ -58,7 +58,7 @@ function ladder(level: number) {
     h("div", { class: `rung${i === level ? " on" : ""}`, "aria-current": i === level ? "true" : false },
       h("div", { class: "lv" }, `LEVEL ${i}${i === level ? " · NOW" : ""}`), h("b", {}, name), h("span", {}, text))));
 }
-const stat = (k: string, v: string, n = "") => h("div", { class: "card stat" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), h("div", { class: "n" }, n));
+const stat = (k: string, v: string, n = "", confirmed = false) => h("div", { class: `card stat${confirmed ? " is-confirmed" : ""}` }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), h("div", { class: "n" }, n));
 
 let vaultOwner: Hex | undefined;
 async function refreshStatus() {
@@ -74,8 +74,8 @@ async function refreshStatus() {
       h("div", { class: "grid" },
         stat("Vault balance", qor(bal), "held by the contract"),
         stat("Ordinary-key cap", qor(cap), `${qor(left)} left this period`),
-        stat("Post-quantum key", BigInt(keyHash) ? "Enrolled" : "Not enrolled", BigInt(keyHash) ? `ML-DSA-87 · ${nonce} signature${nonce === 1n ? "" : "s"} used` : ""),
-        stat("Canary keys", derived ? "Verified" : "Mismatch", "re-derived on chain from public phrases")));
+        stat("Post-quantum key", BigInt(keyHash) ? "Enrolled" : "Not enrolled", BigInt(keyHash) ? `ML-DSA-87 · ${nonce} signature${nonce === 1n ? "" : "s"} used` : "", !!BigInt(keyHash)),
+        stat("Canary keys", derived ? "Verified" : "Mismatch", "re-derived on chain from public phrases", derived)));
   } catch (e) {
     liveStatus.replaceChildren(result("no", `Could not reach the Diana testnet: ${reason(e)}`));
   }
@@ -305,22 +305,58 @@ function proofTable(part: string) {
 }
 
 // ---------------------------------------------------------------- page
+const navItems = [
+  ["01", "Overview", "overview"],
+  ["02", "Attack lab", "attack-lab"],
+  ["03", "Your sandbox", "sandbox"],
+  ["04", "On-chain proof", "proof"],
+  ["05", "Trust model", "trust-model"],
+];
+const nav = h("nav", { class: "console-nav", "aria-label": "Console sections" },
+  ...navItems.map(([number, label, id]) => h("a", { href: `#${id}` }, h("span", { class: "nav-number" }, number), label)));
+function sectionHeading(number: string, title: string, badge?: string) {
+  return h("div", { class: "section-heading" }, h("div", { class: "section-title" }, h("span", { class: "section-number" }, number), h("h2", {}, title)),
+    badge ? h("span", { class: "section-badge" }, badge) : null);
+}
+function labCard(number: string, label: string, card: HTMLElement) {
+  card.classList.add("lab-card");
+  card.prepend(h("div", { class: "card-eyebrow" }, h("span", {}, `TEST ${number}`), h("span", {}, label)));
+  return card;
+}
 document.getElementById("app")!.append(
-  h("header", { class: "top" }, h("div", { class: "brand" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"), walletBtn),
-  h("main", {},
+  h("a", { class: "skip-link", href: "#overview" }, "Skip to console"),
+  h("header", { class: "top" },
+    h("a", { class: "brand", href: "#overview", "aria-label": "Tripwire overview" }, h("img", { src: "./icon.svg", alt: "" }), "tripwire", h("span", { class: "brand-tag" }, "CONSOLE")),
+    h("div", { class: "header-actions" }, h("span", { class: "network-label" }, h("span", { class: "network-dot", "aria-hidden": "true" }), "Diana testnet", h("span", { class: "chain-id" }, "9800")), walletBtn)),
+  h("aside", { class: "sidebar" },
+    h("div", { class: "sidebar-label" }, "TREASURY SECURITY"), nav,
+    h("div", { class: "sidebar-bottom" }, h("div", { class: "sidebar-mark", "aria-hidden": "true" }, "↳"), h("b", {}, "Prepare for the break."),
+      h("p", {}, "Public proof in.\nTighter policy out."),
+      link(`${REPO}#readme`, "Read the documentation ↗"),
+      h("div", { class: "sidebar-footnote" }, "QORECHAIN / BUILD BEFORE Q-DAY"))),
+  h("main", { id: "overview", tabindex: "-1" },
+    h("div", { class: "page-context" }, h("span", {}, "WORKSPACE", h("span", { class: "context-divider" }, "/"), "Treasury overview"), h("span", { class: "testnet-label" }, "TESTNET ONLY")),
     h("div", { class: "hero" },
-      h("h1", {}, "A treasury that tightens the moment a curve breaks."),
-      h("p", { class: "lede" }, "Tripwire is a vault on QoreChain that watches two public keys nobody holds. When someone proves they broke one, the ordinary key's spending cap tightens on its own, and only an ML-DSA-87 signature, checked by QoreChain's native pqcVerify, still moves funds.")),
-    h("section", {}, h("h2", {}, "Try it, no wallet needed"),
+      h("div", { class: "hero-copy" },
+        h("div", { class: "eyebrow" }, h("span", { "aria-hidden": "true" }, "▰"), "POST-QUANTUM. PROOF-TRIGGERED."),
+        h("h1", {}, "A treasury that tightens ", h("span", {}, "when a curve breaks.")),
+        h("p", { class: "lede" }, "Tripwire is a vault on QoreChain that watches two public keys nobody holds. When someone proves they broke one, the ordinary key's spending cap tightens on its own, and only an ML-DSA-87 signature, checked by QoreChain's native pqcVerify, still moves funds."),
+        h("div", { class: "hero-actions" }, h("a", { class: "action-link", href: "#attack-lab" }, "Test the defenses", h("span", { "aria-hidden": "true" }, "↗")), h("span", {}, "No wallet. No funds at risk."))),
+      h("div", { class: "signal-panel", "aria-label": "Policy design: a public break tightens the ordinary-key cap, while ML-DSA-87 remains the authorized path." },
+        h("div", { class: "signal-label" }, h("span", {}, "POLICY DESIGN"), h("span", { "aria-hidden": "true" }, "+")),
+        h("div", { class: "signal-orbit", "aria-hidden": "true" }, h("div", { class: "signal-axis" }), h("div", { class: "signal-core" }, h("span", {}, "ML-DSA"), h("b", {}, "87"), h("small", {}, "SIGNATURE PATH"))),
+        h("div", { class: "signal-caption" }, h("span", {}, "PUBLIC BREAK"), h("span", { "aria-hidden": "true" }, "→"), h("b", {}, "TIGHTER CAP")))),
+    h("section", { id: "live-vault" }, sectionHeading("01", "The live vault", "LIVE CONTRACT READS · 20s"), h("p", { class: "sub" }, "The alarm level only ever goes up. On this registry the one thing that raises it is a signature from the secp256k1 key nobody holds. No admin, no oracle."), statusBox),
+    h("section", { id: "attack-lab" }, sectionHeading("02", "Try it, no wallet needed", "READ-ONLY ATTACK LAB"),
       h("p", { class: "sub" }, "Each button asks the deployed contracts on Diana what they would do. Nothing is sent and nothing is mocked: the answers are the contracts' own."),
-      h("div", { class: "grid" }, tryClassical(), tryForge(), tryDrill())),
-    h("section", {}, h("h2", {}, "The live vault"), h("p", { class: "sub" }, "The alarm level only ever goes up. On this registry the one thing that raises it is a signature from the secp256k1 key nobody holds. No admin, no oracle."), statusBox),
-    h("section", {}, h("h2", {}, "Walk the whole ladder in your own sandbox"),
+      h("div", { class: "grid lab-grid" }, labCard("01", "ACCESS CONTROL", tryClassical()), labCard("02", "SIGNATURE CHECK", tryForge()), labCard("03", "CURVE REHEARSAL", tryDrill()))),
+    h("section", { id: "sandbox" }, sectionHeading("03", "Your sandbox", "WALLET REQUIRED"),
+      h("h3", { class: "section-intro" }, "Walk the whole ladder. On your own terms."),
       h("p", { class: "sub" }, "A sandbox is a private registry and vault. Its drill rung is the real one; its secp256k1 rung is a key your browser holds, so you can rehearse level 2 without touching anyone else's vault."), sandboxBox),
-    h("section", {}, h("h2", {}, "Already on chain"),
+    h("section", { id: "proof" }, sectionHeading("04", "Already on chain", `${proofSteps.length} RECORDED TRANSACTIONS`),
       h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots. The explorer opens on Mainnet: click Testnet at its top once and the receipts load. The hash under each link is the EVM hash, for cast receipt or any RPC.`),
       h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B")),
-    h("section", {}, h("h2", {}, "What it does and does not claim"),
+    h("section", { id: "trust-model" }, sectionHeading("05", "What it does and does not claim", "THE TRUST MODEL"),
       h("div", { class: "grid" },
         h("div", { class: "card" }, h("h3", {}, "It reacts to a public break"), h("p", {}, "Tripwire trips when someone submits proof that a canary key was broken. It cannot see an attacker who breaks secp256k1 and stays quiet; the bounty-style canary is an incentive to show up, not a detector.")),
         h("div", { class: "card" }, h("h3", {}, "Nobody chose the keys"), h("p", {}, "Both canary public keys come from hashing a public phrase, so no one ever held a private key for them. The contract re-derives them on chain.")),
@@ -331,3 +367,16 @@ document.getElementById("app")!.append(
 refreshStatus();
 renderSandbox();
 setInterval(refreshStatus, 20_000);
+
+// Keep the section rail useful for both scrolling and direct anchor navigation.
+const sectionObserver = new IntersectionObserver((entries) => {
+  const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+  if (!visible) return;
+  const id = visible.target.classList.contains("hero") || visible.target.id === "live-vault" ? "overview" : visible.target.id;
+  for (const a of nav.querySelectorAll("a")) {
+    if (a.hash === `#${id}`) a.setAttribute("aria-current", "location");
+    else a.removeAttribute("aria-current");
+  }
+}, { rootMargin: "-80px 0px -55% 0px", threshold: 0 });
+nav.querySelector("a")!.setAttribute("aria-current", "location");
+for (const el of document.querySelectorAll(".hero, main > section")) sectionObserver.observe(el);
