@@ -325,8 +325,8 @@ function proofTable(part: string) {
 
 function keyReceipts() {
   const steps = proofSteps.filter((s) => s.part === "B").slice(9, 11);
-  return h("section", { id: "two-receipts" }, h("h2", {}, "The two receipts that matter"),
-    h("p", { class: "sub" }, "Real level-2 transactions in a sandbox. The explorer opens on Mainnet: choose Testnet at the top to load these receipts. Status is read live from Diana using the EVM hash."),
+  return h("section", { id: "two-receipts", class: "receipts-section" },
+    sectionHeading("02", "VERIFY", "The two receipts that matter", "Real level-2 transactions in a sandbox. The explorer opens on Mainnet: choose Testnet at the top to load these receipts. Status is read live from Diana using the EVM hash."),
     h("div", { class: "grid" }, ...steps.map((s, i) => {
       const label = (accepted: boolean) => accepted ? "status 1, accepted" : "status 0, refused";
       const status = h("div", { class: `result ${s.status === "success" ? "ok" : "no"}`, role: "status" }, `${label(s.status === "success")} (recorded; checking live…)`);
@@ -349,8 +349,8 @@ function qanaryComparison() {
     ["Lowest rung", "A 40-bit drill curve your browser breaks in about a second; sandbox registries only.", "secp160r1 (160-bit)."],
     ["Scope", "One vault for native QOR with one owner key. Smaller on purpose.", "Broader: ERC-7579 account modules, Safe owner module, per-asset caps, passkeys."],
   ];
-  return h("section", {}, h("h2", {}, "What is new next to Qanary"),
-    h("div", { class: "tablewrap", tabindex: "0" }, h("table", {},
+  return h("section", { class: "comparison-section" }, sectionHeading("07", "COMPARE", "What is new next to Qanary"),
+    h("div", { class: "tablewrap", tabindex: "0", role: "region", "aria-label": "Tripwire and Qanary comparison" }, h("table", {},
       h("thead", {}, h("tr", {}, ...["", "Tripwire", "Qanary"].map((s) => h("th", {}, s)))),
       h("tbody", {}, ...rows.map((row) => h("tr", {}, ...row.map((s) => h("td", {}, s))))))),
     h("p", { class: "note" }, "What is new here is the chain's own verifier at ML-DSA-87, and an alarm anyone can rehearse end to end with real transactions in a sandbox where they hold the rung-2 key. ", link("https://github.com/RaYYeR220/qanary#readme", "Qanary"), " did the canary-vault idea first."));
@@ -362,7 +362,7 @@ function worstCase() {
     const duration = `${Number(period) / 3600} hours`;
     quiet.textContent = `Compromise that stays quiet (no break proof accepted on chain): at most 2 × cap per period, then 1 cap per period, until you move the rest with ML-DSA-87. With the live vault's configuration (cap ${qor(cap)}, period ${duration}) that is ${qor(2n * cap)} in any ${duration}, then ${qor(cap)} per ${duration}. A balance inside the cap can be lost entirely, and a larger one drains over successive periods if nobody acts. Windows start on a spend, not at midnight.`;
   }).catch(() => { quiet.textContent = "Diana RPC unavailable. Compromise that stays quiet (no break proof accepted on chain): at most 2 × capNormal in any one period, then one cap per period until you move the rest with ML-DSA-87; a balance inside the cap can be lost entirely. Read capNormal() and period() from the live vault for its configuration."; });
-  return h("section", {}, h("h2", {}, "Worst case, in numbers"), h("div", { class: "card" }, quiet,
+  return h("section", { id: "loss", class: "bounds-section" }, sectionHeading("01", "SET THE BOUND", "Worst case, in numbers"), h("div", { class: "card" }, quiet,
     h("p", { class: "note" }, "Tripwire does not detect or alert on a quiet break. ", link(`${REPO}/blob/main/test/BoundedLoss.t.sol`, "Foundry proof of the rolling-period bound")),
     h("p", {}, "Public break proof accepted on chain (level 2): 0 from the ordinary key, from that block on."),
     h("p", {}, "Owner, post-quantum key and caps: the attacker can change none of them at any level. Owner and key changes need ML-DSA-87; caps and period are immutable."),
@@ -370,32 +370,63 @@ function worstCase() {
 }
 
 // ---------------------------------------------------------------- page
+const sectionHeading = (number: string, label: string, title: string, copy?: string) =>
+  h("div", { class: "section-heading" },
+    h("div", { class: "eyebrow" }, h("span", {}, number), label),
+    h("h2", {}, title), copy ? h("p", { class: "sub" }, copy) : null);
+
+const ownVaultHeading = ownVault.element.querySelector(":scope > h2")!;
+ownVault.element.prepend(h("div", { class: "section-heading" },
+  h("div", { class: "eyebrow" }, h("span", {}, "05"), "CREATE · TESTNET ONLY"), ownVaultHeading));
+
 document.getElementById("app")!.append(
-  h("header", { class: "top" }, h("div", { class: "brand" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"), walletBtn),
-  h("main", {},
-    h("div", { class: "hero" },
-      h("h1", {}, "Limit what a compromised treasury key can spend."),
-      h("p", { class: "lede" }, "For the treasury lead of a DAO or protocol holding funds on QoreChain. Your ordinary (secp256k1) key keeps paying day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs your ML-DSA-87 key, checked by QoreChain's own pqcVerify precompile. The moment anyone proves on chain that secp256k1 is broken, the ordinary key drops to zero.")),
+  h("a", { class: "skip-link", href: "#main" }, "Skip to content"),
+  h("header", { class: "top" },
+    h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "tripwire", h("span", { class: "brand-dot", "aria-hidden": "true" }, ".")),
+    h("nav", { "aria-label": "Main navigation" }, h("a", { href: "#vault" }, "The vault"), h("a", { href: "#try" }, "Try it yourself"), h("a", { href: "#two-receipts" }, "The evidence")), walletBtn),
+  h("main", { id: "main" },
+    h("div", { class: "hero buyer-hero" },
+      h("div", { class: "hero-copy" },
+        h("div", { class: "eyebrow" }, h("span", { class: "signal", "aria-hidden": "true" }), "A POST-QUANTUM TREASURY · QORECHAIN"),
+        h("h1", {}, "Limit what a compromised treasury key ", h("em", {}, "can spend.")),
+        h("p", { class: "lede" }, "For the treasury lead of a DAO or protocol holding funds on QoreChain. Your ordinary (secp256k1) key keeps paying day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs your ML-DSA-87 key, checked by QoreChain's own pqcVerify precompile. The moment anyone proves on chain that secp256k1 is broken, the ordinary key drops to zero."),
+        h("div", { class: "hero-actions" }, h("a", { class: "button-link", href: "#try" }, "Explore the live demo", h("span", { "aria-hidden": "true" }, "↗")), h("a", { class: "text-link", href: "#real-vault" }, "Create testnet vault", h("span", { "aria-hidden": "true" }, "↓"))),
+        h("p", { class: "hero-note" }, "Diana testnet only. No wallet needed to explore.")),
+      h("figure", { class: "policy-figure" },
+        h("div", { class: "figure-top" }, h("span", {}, "THE TRIPWIRE PRINCIPLE"), h("span", {}, "FIG. 01")),
+        h("div", { class: "orbit", "aria-hidden": "true" }, h("div", { class: "orbit-ring ring-two" }), h("div", { class: "orbit-ring ring-one" }),
+          h("div", { class: "orbit-axis axis-h" }), h("div", { class: "orbit-axis axis-v" }),
+          h("span", { class: "orbit-node node-one" }), h("span", { class: "orbit-node node-two" }),
+          h("div", { class: "vault-seal" }, h("img", { src: "./icon.svg", alt: "" }))),
+        h("figcaption", {}, h("span", { class: "figure-kicker" }, "LESS TRUST. TIGHTER RULES."), h("p", {}, "A public proof changes", h("br"), h("em", {}, "what a key can do."))),
+        h("div", { class: "figure-bottom" }, h("span", {}, "secp256k1"), h("span", { "aria-hidden": "true" }, "→"), h("span", {}, "ML-DSA-87")))),
+    h("div", { class: "principle-strip" }, h("span", {}, "Built for the moment trust changes."), h("span", {}, "Public canaries"), h("span", {}, "On-chain enforcement"), h("span", {}, "Native pqcVerify")),
     worstCase(),
     keyReceipts(),
-    qanaryComparison(),
-    h("section", {}, h("h2", {}, "Try it, no wallet needed"),
-      h("p", { class: "sub" }, "Each button asks the deployed contracts on Diana what they would do. Nothing is sent and nothing is mocked: the answers are the contracts' own."),
+    h("section", { id: "proof", class: "proof-section" },
+      h("details", {}, h("summary", {}, `All ${proofSteps.length} receipts`),
+        h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots. The explorer opens on Mainnet: click Testnet at its top once and the receipts load. The hash under each link is the EVM hash, for cast receipt or any RPC.`),
+        h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B"))),
+    h("section", { id: "vault", class: "vault-section" },
+      sectionHeading("03", "OBSERVE", "The vault, in the open.", "The alarm level only ever goes up. On this registry the one thing that raises it is a signature from the secp256k1 key nobody holds. No admin, no oracle."),
+      h("div", { class: "live-label" }, h("span", { class: "signal", "aria-hidden": "true" }), "LIVE READS", h("span", {}, "DIANA / CHAIN 9800")), statusBox),
+    h("section", { id: "try", class: "demo-section" },
+      sectionHeading("04", "EXPLORE", "Don't take our word for it.", "Each button asks the deployed contracts on Diana what they would do. Nothing is sent and nothing is mocked: the answers are the contracts' own."),
+      h("div", { class: "section-aside" }, "Three experiments. No wallet. No funds at risk."),
       h("div", { class: "grid" }, tryClassical(), tryForge(), tryDrill())),
-    h("section", {}, h("h2", {}, "The live vault"), h("p", { class: "sub" }, "The alarm level only ever goes up. On this registry the one thing that raises it is a signature from the secp256k1 key nobody holds. No admin, no oracle."), statusBox),
-    h("section", {}, h("h2", {}, "Walk the whole ladder in your own sandbox"),
-      h("p", { class: "sub" }, "A sandbox is a private registry and vault. Its drill rung is the real one; its secp256k1 rung is a key your browser holds, so you can rehearse level 2 without touching anyone else's vault."), sandboxBox),
     ownVault.element,
-    h("section", {}, h("details", {}, h("summary", {}, `All ${proofSteps.length} receipts`),
-      h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots. The explorer opens on Mainnet: click Testnet at its top once and the receipts load. The hash under each link is the EVM hash, for cast receipt or any RPC.`),
-      h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B"))),
-    h("section", {}, h("h2", {}, "What it does and does not claim"),
+    h("section", { id: "sandbox", class: "sandbox-section" },
+      sectionHeading("06", "REHEARSE", "Your keys. Your own fire drill.", "A sandbox is a private registry and vault. Its drill rung is the real one; its secp256k1 rung is a key your browser holds, so you can rehearse level 2 without touching anyone else's vault."), sandboxBox),
+    qanaryComparison(),
+    h("section", { class: "claims-section" }, sectionHeading("08", "UNDERSTAND", "Clear boundaries. No magic."),
       h("div", { class: "grid" },
         h("div", { class: "card" }, h("h3", {}, "It reacts to a public break"), h("p", {}, "Tripwire trips when someone submits proof that a canary key was broken. It cannot see an attacker who breaks secp256k1 and stays quiet; the bounty-style canary is an incentive to show up, not a detector.")),
         h("div", { class: "card" }, h("h3", {}, "Nobody chose the keys"), h("p", {}, "Both canary public keys come from hashing a public phrase, so no one ever held a private key for them. The contract re-derives them on chain.")),
         h("div", { class: "card" }, h("h3", {}, "Any contract can read it"), h("p", {}, "The registry exposes one function, level(). The example bridge pauses operator releases at level 2 while depositors can still withdraw. ", link(addrUrl(addr.bridge), "See it"), "."))))),
-  h("footer", {}, "Built for Build Before Q-Day on the QoreChain Diana testnet. Testnet only, unaudited by a third party. ",
-    link(REPO, "Source and threat model"), " · ", link(SESSION, "Request changes")));
+  h("footer", {},
+    h("div", { class: "footer-brand" }, h("img", { src: "./icon.svg", alt: "" }), "tripwire", h("span", {}, "Ready for a change in the rules.")),
+    h("div", { class: "footer-bottom" }, h("p", {}, "Built for Build Before Q-Day on QoreChain Diana.", h("br"), "Testnet only. Unaudited by a third party."),
+      h("div", {}, link(REPO, "Source & threat model ↗"), link(SESSION, "Request changes ↗")))));
 
 refreshStatus();
 renderSandbox();
