@@ -183,16 +183,17 @@ function findProvider(): EIP1193Provider | undefined {
   return announced.find((a) => a.rdns === "network.qore.qorex")?.provider ?? w.qorex?.evm ?? announced[0]?.provider ?? w.ethereum;
 }
 let sandbox: Sandbox | undefined = JSON.parse(localStorage.getItem("tripwire.sandbox") || "null") || undefined;
-/** Saves the current sandbox. One it replaces is moved to an archive, never erased: its keys are the only way to its balance. */
-function saveSandbox(next?: Sandbox) {
+/** Moves the saved sandbox to an archive, never erasing it: its keys are the only way to its balance. Throws, leaving it in place, if the archive cannot be written. */
+function archiveSandbox() {
   const old = localStorage.getItem("tripwire.sandbox");
-  if (old && old !== JSON.stringify(next)) {
-    let kept: unknown[] = [];
-    try { kept = JSON.parse(localStorage.getItem("tripwire.sandbox.archive") || "[]"); } catch { /* start a new archive */ }
-    try { kept.push(JSON.parse(old)); localStorage.setItem("tripwire.sandbox.archive", JSON.stringify(kept)); } catch { /* unreadable entry */ }
-  }
-  if (next) localStorage.setItem("tripwire.sandbox", JSON.stringify(next));
-  else localStorage.removeItem("tripwire.sandbox");
+  if (!old) return;
+  let kept: unknown[] = [];
+  try { kept = JSON.parse(localStorage.getItem("tripwire.sandbox.archive") || "[]"); } catch { /* start a new archive */ }
+  if (!Array.isArray(kept)) kept = [];
+  kept.push(old);
+  try { localStorage.setItem("tripwire.sandbox.archive", JSON.stringify(kept)); }
+  catch { throw new Error("This browser would not store the earlier sandbox's keys, so it was left in place."); }
+  localStorage.removeItem("tripwire.sandbox");
 }
 const log: HTMLElement[] = [];
 const walletBtn = h("button", { class: "ghost", onclick: () => connect().catch((e) => alert(reason(e))) }, "Connect wallet");
@@ -269,9 +270,10 @@ async function renderSandbox() {
 
   sandboxBox.replaceChildren(
     s ? h("div", {}, ladder(level), h("p", { class: "note" }, "Your sandbox vault ", link(addrUrl(s.vault), short(s.vault)), ` holds ${qor(bal)}; the ordinary key may still spend ${qor(left)}. `,
-      h("a", { href: "#", onclick: (e: Event) => { e.preventDefault(); if (bal > 0n && !confirm(`This sandbox vault still holds ${qor(bal)}. Starting over sets it aside: its keys stay in this browser, but this page will no longer show it. Start over anyway?`)) return; sandbox = undefined; saveSandbox(); renderSandbox(); } }, "Start over"))) : "",
+      h("a", { href: "#", onclick: (e: Event) => { e.preventDefault(); if (bal > 0n && !confirm(`This sandbox vault still holds ${qor(bal)}. Starting over sets it aside: its keys stay in this browser, but this page will no longer show it. Start over anyway?`)) return; try { archiveSandbox(); } catch (err) { return note("no", "Start over", reason(err)); } sandbox = undefined; renderSandbox(); } }, "Start over"))) : "",
     h("div", { class: "steps" },
       step("1. Create a sandbox", "Deploys a rehearsal registry and an empty vault you own. Cap 0.5 QOR, 0.05 QOR after the drill.", "Create", !s, !!s, async () => {
+        archiveSandbox();
         const canaryKey = generatePrivateKey(), pqSeed = toHex(crypto.getRandomValues(new Uint8Array(32)));
         const rc = await act("Create sandbox", addr.factory, encodeFunctionData({ abi, functionName: "createSandbox",
           args: [privateKeyToAccount(canaryKey).address, parseEther("0.5"), parseEther("0.05"), 86400n] }), { gas: 4_000_000n });
@@ -282,7 +284,7 @@ async function renderSandbox() {
             if (ev.eventName === "VaultCreated") sandbox = { owner: account!, factory: addr.factory, vault: ev.args.vault, registry: ev.args.registry, canaryKey, pqSeed };
           } catch { /* not ours */ }
         }
-        saveSandbox(sandbox);
+        localStorage.setItem("tripwire.sandbox", JSON.stringify(sandbox));
       }),
       step("2. Enroll a post-quantum key", "Your browser makes an ML-DSA-87 key; the chain checks you hold it. The vault takes no deposit before this, so 1 QOR goes in with it.", "Enroll", !!s && !armed, armed, async () => {
         const hash = keccak256(kp!.publicKey);
