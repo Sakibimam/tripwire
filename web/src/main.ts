@@ -6,6 +6,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount, sign } from "viem/accounts";
 import { abi, addr, addrUrl, diana, digests, nativeHash, proofSteps, pub, qor, reason, txUrl } from "./chain";
 import { breakDrill } from "./drill";
+import { realVault } from "./vault";
 
 // ---------------------------------------------------------------- tiny DOM helpers
 type Child = Node | string | null | undefined | false;
@@ -170,6 +171,7 @@ function tryDrill() {
 type Sandbox = { owner: Hex; factory?: Hex; vault: Hex; registry: Hex; canaryKey: Hex; pqSeed: Hex };
 let account: Hex | undefined;
 let provider: EIP1193Provider | undefined;
+const ownVault = realVault(() => ({ account, provider }));
 // QoreX does not set window.ethereum: it announces itself over EIP-6963 and exposes window.qorex.evm.
 const announced: { rdns: string; provider: EIP1193Provider }[] = [];
 window.addEventListener("eip6963:announceProvider", (e) => {
@@ -210,6 +212,7 @@ async function connect() {
       nativeCurrency: diana.nativeCurrency, rpcUrls: [...diana.rpcUrls.default.http], blockExplorerUrls: [diana.blockExplorers.default.url] }] });
   }
   account = a;
+  await ownVault.refresh();
   walletBtn.textContent = short(a);
   // A saved sandbox counts only for this account and the factory this page talks to.
   if (sandbox && (sandbox.owner.toLowerCase() !== a.toLowerCase() || sandbox.factory?.toLowerCase() !== addr.factory.toLowerCase())) sandbox = undefined;
@@ -382,6 +385,7 @@ document.getElementById("app")!.append(
     h("section", {}, h("h2", {}, "The live vault"), h("p", { class: "sub" }, "The alarm level only ever goes up. On this registry the one thing that raises it is a signature from the secp256k1 key nobody holds. No admin, no oracle."), statusBox),
     h("section", {}, h("h2", {}, "Walk the whole ladder in your own sandbox"),
       h("p", { class: "sub" }, "A sandbox is a private registry and vault. Its drill rung is the real one; its secp256k1 rung is a key your browser holds, so you can rehearse level 2 without touching anyone else's vault."), sandboxBox),
+    ownVault.element,
     h("section", {}, h("details", {}, h("summary", {}, `All ${proofSteps.length} receipts`),
       h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots. The explorer opens on Mainnet: click Testnet at its top once and the receipts load. The hash under each link is the EVM hash, for cast receipt or any RPC.`),
       h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B"))),
