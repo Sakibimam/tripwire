@@ -41,7 +41,7 @@ button:hover:not(:disabled):not([aria-disabled="true"]), .button-link:hover { ba
 .text-link { font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; gap: 14px; }
 .hero-note { color: var(--text-muted); font-size: 10px; margin-top: 18px; }
 .policy-figure { position: relative; background: #e9eddf; border: 1px solid #dce2cf; border-radius: 3px; padding: 20px 24px; overflow: hidden; text-align: center; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; min-height: 405px; }
-.figure-top, .figure-bottom { display: flex; justify-content: space-between; color: #65735b; font-size: 9px; letter-spacing: 1.25px; }
+.figure-top, .figure-bottom { display: flex; justify-content: space-between; color: #526147; font-size: 9px; letter-spacing: 1.25px; }
 .figure-top { z-index: 1; }
 .orbit { width: 270px; height: 220px; margin: 0 auto; position: relative; display: grid; place-items: center; }
 .orbit-ring { position: absolute; border: 1px solid #bfcdb0; border-radius: 50%; }
@@ -56,7 +56,7 @@ button:hover:not(:disabled):not([aria-disabled="true"]), .button-link:hover { ba
 .node-one { top: 18px; right: 55px; }
 .node-two { bottom: 49px; left: 66px; background: var(--accent); }
 figcaption { position: relative; background: #e9eddf; padding: 8px 0 17px; }
-.figure-kicker { font-size: 8px; letter-spacing: 1.7px; color: #637355; }
+.figure-kicker { font-size: 8px; letter-spacing: 1.7px; color: #526147; }
 figcaption p { font: 400 32px/1.08 var(--serif); margin-top: 9px; }
 .figure-bottom { border-top: 1px solid #cbd5bd; padding-top: 13px; font-family: var(--mono); letter-spacing: .4px; }
 .principle-strip { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 0; font-size: 11px; }
@@ -210,6 +210,7 @@ footer { border-top: 1px solid var(--border); padding: 33px 0 32px; }
   .card p { font-size: 13px; }
   h3 { font-size: 30px; }
   button, input, .button-link { min-height: 44px; }
+  .hero-actions .text-link { min-height: 44px; }
   .demo-section button { font-size: 12px; }
   .sandbox-section { padding: 27px 20px; }
   .sandbox-section .card { padding: 21px; }
