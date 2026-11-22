@@ -301,7 +301,26 @@ function proofTable(part: string) {
     h("tbody", {}, ...proofSteps.filter((s) => s.part === part).map((s) => h("tr", {},
       h("td", {}, s.what),
       h("td", {}, h("span", { class: `pill ${s.status === "success" ? "ok" : "no"}` }, s.status === "success" ? "Accepted" : "Refused"), s.reason ? h("div", { class: "note mono" }, s.reason.split("(")[0]) : null),
-      h("td", {}, s.nativeTx ? link(txUrl(s.nativeTx), "Open receipt") : "", h("div", { class: "note mono", title: s.tx }, short(s.tx))))))));
+      h("td", {}, s.nativeTx ? link(txUrl(s.nativeTx), "Open receipt · select Testnet") : "", h("div", { class: "note mono", title: s.tx }, short(s.tx))))))));
+}
+
+function keyReceipts() {
+  const steps = proofSteps.filter((s) => s.part === "B").slice(9, 11);
+  return h("section", { id: "two-receipts" }, h("h2", {}, "The two receipts that matter"),
+    h("p", { class: "sub" }, "Real level-2 transactions in a sandbox. The explorer opens on Mainnet: choose Testnet at the top to load these receipts. Status is read live from Diana using the EVM hash."),
+    h("div", { class: "grid" }, ...steps.map((s, i) => {
+      const label = (accepted: boolean) => accepted ? "status 1, accepted" : "status 0, refused";
+      const status = h("div", { class: `result ${s.status === "success" ? "ok" : "no"}`, role: "status" }, `${label(s.status === "success")} (recorded; checking live…)`);
+      void pub.getTransactionReceipt({ hash: s.tx as Hex }).then((receipt) => {
+        const accepted = receipt.status === "success";
+        status.className = `result ${accepted ? "ok" : "no"}`;
+        status.textContent = `${label(accepted)} · live from Diana`;
+      }).catch(() => { status.textContent = `${label(s.status === "success")} (recorded)`; });
+      return h("div", { class: "card" }, h("h3", {}, `B${i + 10} · ${i === 0 ? "Ordinary key refused" : "ML-DSA-87 still releases funds"}`),
+        status, h("p", {}, s.what), s.reason ? h("p", { class: "note" }, s.reason) : null,
+        h("p", { class: "note" }, "EVM hash: ", h("code", {}, s.tx)),
+        s.nativeTx ? link(txUrl(s.nativeTx), "Open receipt · select Testnet") : null);
+    })));
 }
 
 // ---------------------------------------------------------------- buyer loss bound
@@ -326,15 +345,16 @@ document.getElementById("app")!.append(
       h("h1", {}, "A broken hot key costs your treasury its daily cap, not the treasury."),
       h("p", { class: "lede" }, "For the treasury lead of a DAO or protocol holding funds on QoreChain. Your ordinary (secp256k1) key keeps paying day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs your ML-DSA-87 key, checked by QoreChain's own pqcVerify precompile. The moment anyone proves on chain that secp256k1 is broken, the ordinary key drops to zero.")),
     worstCase(),
+    keyReceipts(),
     h("section", {}, h("h2", {}, "Try it, no wallet needed"),
       h("p", { class: "sub" }, "Each button asks the deployed contracts on Diana what they would do. Nothing is sent and nothing is mocked: the answers are the contracts' own."),
       h("div", { class: "grid" }, tryClassical(), tryForge(), tryDrill())),
     h("section", {}, h("h2", {}, "The live vault"), h("p", { class: "sub" }, "The alarm level only ever goes up. On this registry the one thing that raises it is a signature from the secp256k1 key nobody holds. No admin, no oracle."), statusBox),
     h("section", {}, h("h2", {}, "Walk the whole ladder in your own sandbox"),
       h("p", { class: "sub" }, "A sandbox is a private registry and vault. Its drill rung is the real one; its secp256k1 rung is a key your browser holds, so you can rehearse level 2 without touching anyone else's vault."), sandboxBox),
-    h("section", {}, h("h2", {}, "Already on chain"),
+    h("section", {}, h("details", {}, h("summary", {}, `All ${proofSteps.length} receipts`),
       h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots. The explorer opens on Mainnet: click Testnet at its top once and the receipts load. The hash under each link is the EVM hash, for cast receipt or any RPC.`),
-      h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B")),
+      h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B"))),
     h("section", {}, h("h2", {}, "What it does and does not claim"),
       h("div", { class: "grid" },
         h("div", { class: "card" }, h("h3", {}, "It reacts to a public break"), h("p", {}, "Tripwire trips when someone submits proof that a canary key was broken. It cannot see an attacker who breaks secp256k1 and stays quiet; the bounty-style canary is an incentive to show up, not a detector.")),
