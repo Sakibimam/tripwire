@@ -54,4 +54,4 @@ is done by the chain. Here is what the contracts rely on:
 
 `forge test`: 62 tests in 3 suites, including fuzz tests and 5 invariants (64 runs, 4,096 calls).
 Foundry cannot run the real precompile, so the unit tests use a stand-in; the real one is exercised
-by `scripts/spike-pqcverify.ts` and by the 23 testnet transactions in [`PROOF.md`](PROOF.md).
+by `npx tsx scripts/check-precompile.ts` (prints PASS or FAIL against Diana) and by the 23 testnet transactions in [`PROOF.md`](PROOF.md).
