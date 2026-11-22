@@ -1,0 +1,286 @@
+import { mldsa87 } from "@qorechain/pqc";
+import {
+  createWalletClient, custom, decodeEventLog, encodeFunctionData, hexToBytes, keccak256, parseEther, toHex,
+  type EIP1193Provider, type Hex,
+} from "viem";
+import { generatePrivateKey, privateKeyToAccount, sign } from "viem/accounts";
+import { abi, addr, addrUrl, diana, digests, proofSteps, pub, qor, reason, txUrl } from "./chain";
+import { breakDrill } from "./drill";
+
+// ---------------------------------------------------------------- tiny DOM helpers
+type Child = Node | string | null | undefined | false;
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...kids: Child[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v as EventListener);
+    else if (v === true) el.setAttribute(k, "");
+    else if (v !== false && v != null) el.setAttribute(k, String(v));
+  }
+  for (const c of kids) if (c) el.append(c);
+  return el;
+}
+const link = (href: string, text: string) => h("a", { href, target: "_blank", rel: "noreferrer" }, text);
+const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
+const read = <T>(address: Hex, functionName: string, args: unknown[] = []) =>
+  pub.readContract({ address, abi, functionName, args } as never) as Promise<T>;
+const DEAD: Hex = "0x000000000000000000000000000000000000dEaD";
+const SESSION = "https://app.devin.ai/sessions/a44ceb2c3f0149d5be119c9f29352e6c";
+const REPO = "https://github.com/Sakibimam/tripwire";
+
+function result(kind: "ok" | "no" | "info", ...kids: Child[]) { return h("div", { class: `result ${kind}`, role: "status" }, ...kids); }
+function setResult(box: HTMLElement, el: HTMLElement) { box.replaceChildren(el); }
+async function busy(btn: HTMLButtonElement, f: () => Promise<void>) {
+  btn.disabled = true;
+  try { await f(); } finally { btn.disabled = false; }
+}
+
+// ---------------------------------------------------------------- live status
+const statusBox = h("div");
+const levelNames = [
+  ["Normal", "Both canary keys are intact. The ordinary key spends up to the full cap."],
+  ["Drill curve broken", "Someone revealed the 40-bit drill key. The ordinary key's cap drops."],
+  ["secp256k1 broken", "The key nobody holds has signed. The ordinary key is frozen; only ML-DSA-87 moves funds."],
+];
+function ladder(level: number) {
+  return h("div", { class: "ladder" }, ...levelNames.map(([name, text], i) =>
+    h("div", { class: `rung${i === level ? " on" : ""}`, "aria-current": i === level ? "true" : false },
+      h("div", { class: "lv" }, `LEVEL ${i}${i === level ? " · NOW" : ""}`), h("b", {}, name), h("span", {}, text))));
+}
+const stat = (k: string, v: string, n = "") => h("div", { class: "card stat" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), h("div", { class: "n" }, n));
+
+let vaultOwner: Hex | undefined;
+async function refreshStatus() {
+  try {
+    const [level, bal, cap, left, keyHash, nonce, owner, derived] = await Promise.all([
+      read<number>(addr.registry, "level"), pub.getBalance({ address: addr.vault }), read<bigint>(addr.vault, "currentCap"),
+      read<bigint>(addr.vault, "remainingAllowance"), read<Hex>(addr.vault, "pqKeyHash"), read<bigint>(addr.vault, "nonce"),
+      read<Hex>(addr.vault, "owner"), read<boolean>(addr.registry, "verifyDerivation"),
+    ]);
+    vaultOwner = owner;
+    statusBox.replaceChildren(
+      ladder(level),
+      h("div", { class: "grid" },
+        stat("Vault balance", qor(bal), "held by the contract"),
+        stat("Ordinary-key cap", qor(cap), `${qor(left)} left this period`),
+        stat("Post-quantum key", BigInt(keyHash) ? "Enrolled" : "Not enrolled", BigInt(keyHash) ? `ML-DSA-87 · ${nonce} signature${nonce === 1n ? "" : "s"} used` : ""),
+        stat("Canary keys", derived ? "Verified" : "Mismatch", "re-derived on chain from public phrases")),
+      h("p", { class: "note" }, "Read live from Diana (chain 9800). Vault ", link(addrUrl(addr.vault), short(addr.vault)), ", registry ", link(addrUrl(addr.registry), short(addr.registry)), "."));
+  } catch (e) {
+    statusBox.replaceChildren(result("no", `Could not reach the Diana testnet: ${reason(e)}`));
+  }
+}
+
+// ---------------------------------------------------------------- no-wallet simulations
+async function simulate(to: Hex, from: Hex, data: Hex): Promise<string | null> {
+  try { await pub.call({ to, account: from, data }); return null; } catch (e) { return reason(e); }
+}
+
+function tryClassical() {
+  const amount = h("input", { id: "sim-amount", value: "0.5", inputmode: "decimal" });
+  const out = h("div");
+  const run = async (as: "owner" | "stranger", btn: HTMLButtonElement) => busy(btn, async () => {
+    let wei: bigint;
+    try { wei = parseEther(amount.value.trim()); } catch { return setResult(out, result("no", "Enter an amount in QOR, like 0.5.")); }
+    const from = as === "owner" ? vaultOwner ?? (await read<Hex>(addr.vault, "owner")) : DEAD;
+    const why = await simulate(addr.vault, from, encodeFunctionData({ abi, functionName: "spend", args: [DEAD, wei] }));
+    setResult(out, why ? result("no", h("b", {}, "Refused. "), why) : result("ok", h("b", {}, "Would be accepted. "), `${qor(wei)} is inside what the ordinary key may spend right now.`));
+  });
+  return h("div", { class: "card" }, h("h3", {}, "Spend with the ordinary key"),
+    h("p", {}, "Ask the live vault whether its owner's ordinary (secp256k1) key could spend this much right now."),
+    h("div", { class: "row" }, h("div", {}, h("label", { for: "sim-amount" }, "Amount (QOR)"), amount),
+      h("button", { onclick: (e: Event) => run("owner", e.currentTarget as HTMLButtonElement) }, "As the owner"),
+      h("button", { class: "ghost", onclick: (e: Event) => run("stranger", e.currentTarget as HTMLButtonElement) }, "As a stranger")), out);
+}
+
+function tryForge() {
+  const out = h("div");
+  const run = (btn: HTMLButtonElement, mode: "own-key" | "enrolled-key") => busy(btn, async () => {
+    setResult(out, result("info", "Generating an ML-DSA-87 key in your browser and signing…"));
+    await new Promise((r) => setTimeout(r, 30));
+    const kp = mldsa87.keygen();
+    const [nonce, block] = await Promise.all([read<bigint>(addr.vault, "nonce"), pub.getBlock()]);
+    const deadline = block.timestamp + 3600n, amount = parseEther("2");
+    const sig = toHex(mldsa87.sign(kp.secretKey, hexToBytes(digests.spend(addr.vault, nonce, deadline, DEAD, amount))));
+    let pubkey = toHex(kp.publicKey);
+    if (mode === "enrolled-key") {
+      // The enrolled public key is public: it is in the calldata of the enrollment transaction.
+      const enrollTx = proofSteps.find((s) => s.part === "A" && s.what.includes("enrolls"));
+      const tx = await pub.getTransaction({ hash: enrollTx!.tx as Hex });
+      pubkey = (`0x${tx.input.slice(2 + 8 + 64 * 3, 2 + 8 + 64 * 3 + 2592 * 2)}`) as Hex;
+    }
+    const why = await simulate(addr.vault, DEAD, encodeFunctionData({ abi, functionName: "spendPQ", args: [DEAD, amount, deadline, pubkey, sig] }));
+    setResult(out, why ? result("no", h("b", {}, "Refused. "), why) : result("ok", "Accepted. That should not happen: please report it."));
+  });
+  return h("div", { class: "card" }, h("h3", {}, "Forge a post-quantum spend"),
+    h("p", {}, "Your browser makes a fresh ML-DSA-87 key, signs a 2 QOR withdrawal from the live vault, and asks the chain to check it."),
+    h("div", { class: "row" },
+      h("button", { onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement, "own-key") }, "Sign with my own key"),
+      h("button", { class: "ghost", onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement, "enrolled-key") }, "Claim the vault's key")), out);
+}
+
+let drillKey: bigint | undefined = localStorage.getItem("tripwire.drillKey") ? BigInt(localStorage.getItem("tripwire.drillKey")!) : undefined;
+function tryDrill() {
+  const out = h("div");
+  const run = (btn: HTMLButtonElement) => busy(btn, async () => {
+    const bar = h("progress", { max: "1", value: "0" });
+    setResult(out, result("info", "Searching about 1.6 million curve points…", bar));
+    const t = performance.now();
+    drillKey = await breakDrill((f) => (bar.value = f));
+    localStorage.setItem("tripwire.drillKey", String(drillKey));
+    const secs = ((performance.now() - t) / 1000).toFixed(1);
+    const why = await simulate(addr.registry, DEAD, encodeFunctionData({ abi, functionName: "proveDrillBreak", args: [drillKey] }));
+    setResult(out, result(why ? "info" : "ok", h("b", {}, `Found in ${secs}s: `), h("code", {}, String(drillKey)), h("br"),
+      why ? `The live registry answered: ${why}.` : "The live registry would accept this key and move every vault that reads it to level 1. Nobody has sent it yet; use the sandbox below to send it to a registry of your own."));
+    renderSandbox();
+  });
+  return h("div", { class: "card" }, h("h3", {}, "Break the drill curve"),
+    h("p", {}, "Rung 1 is a 40-bit elliptic curve, weak on purpose. Your browser can recover its private key in seconds, the way a quantum computer would recover a real one."),
+    h("button", { onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement) }, "Break it in my browser"), out);
+}
+
+// ---------------------------------------------------------------- wallet + sandbox
+type Sandbox = { owner: Hex; vault: Hex; registry: Hex; canaryKey: Hex; pqSeed: Hex };
+let account: Hex | undefined;
+let provider: EIP1193Provider | undefined;
+let sandbox: Sandbox | undefined = JSON.parse(localStorage.getItem("tripwire.sandbox") || "null") || undefined;
+const log: HTMLElement[] = [];
+const walletBtn = h("button", { class: "ghost", onclick: () => connect().catch((e) => alert(reason(e))) }, "Connect wallet");
+const sandboxBox = h("div");
+
+async function connect() {
+  provider = (window as unknown as { ethereum?: EIP1193Provider }).ethereum;
+  if (!provider) throw new Error("No wallet found. Install QoreX or another EVM wallet, then reload.");
+  const [a] = (await provider.request({ method: "eth_requestAccounts" })) as Hex[];
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: toHex(diana.id) }] });
+  } catch {
+    await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: toHex(diana.id), chainName: diana.name,
+      nativeCurrency: diana.nativeCurrency, rpcUrls: [...diana.rpcUrls.default.http], blockExplorerUrls: [diana.blockExplorers.default.url] }] });
+  }
+  account = a;
+  walletBtn.textContent = short(a);
+  if (sandbox && sandbox.owner.toLowerCase() !== a.toLowerCase()) sandbox = undefined;
+  renderSandbox();
+}
+
+/** Simulate, then send. A refusal is shown first; "send anyway" records the failed receipt on chain. */
+async function act(label: string, to: Hex, data: Hex, opts: { value?: bigint; gas?: bigint; force?: boolean } = {}) {
+  if (!account || !provider) throw new Error("Connect a wallet first.");
+  const why = opts.force ? null : await (async () => {
+    try { await pub.call({ to, account, data, value: opts.value }); return null; } catch (e) { return reason(e); }
+  })();
+  if (why) {
+    const again = h("button", { class: "ghost", onclick: () => act(label, to, data, { ...opts, force: true }).catch((e) => note("no", label, reason(e))) }, "Send anyway");
+    note("no", label, `Refused: ${why}. `, again);
+    return undefined;
+  }
+  const wallet = createWalletClient({ account, chain: diana, transport: custom(provider) });
+  const hash = await wallet.sendTransaction({ to, data, value: opts.value, gas: opts.gas ?? 1_500_000n });
+  note("info", label, "Sent, waiting for the receipt… ", link(txUrl(hash), short(hash)));
+  const rc = await pub.waitForTransactionReceipt({ hash });
+  log.shift();
+  note(rc.status === "success" ? "ok" : "no", label, rc.status === "success" ? "Accepted on chain. " : "Refused on chain. ", link(txUrl(hash), short(hash)));
+  return rc.status === "success" ? rc : undefined;
+}
+function note(kind: "ok" | "no" | "info", label: string, ...kids: Child[]) {
+  log.unshift(result(kind, h("b", {}, `${label}: `), ...kids));
+  renderSandbox();
+}
+
+async function renderSandbox() {
+  if (!account) {
+    sandboxBox.replaceChildren(h("div", { class: "card" },
+      h("p", {}, "Connect a wallet on the Diana testnet to create a registry and vault of your own and walk every level with real transactions. On QoreChain your account needs a registered post-quantum key and an open EVM window before it can send EVM transactions; QoreX sets both up, and the README shows the command-line way."),
+      h("button", { onclick: () => connect().catch((e) => alert(reason(e))) }, "Connect wallet")));
+    return;
+  }
+  const s = sandbox;
+  let level = 0, armed = false, left = 0n, bal = 0n;
+  if (s) {
+    try {
+      [level, armed, left, bal] = await Promise.all([read<number>(s.registry, "level"), read<Hex>(s.vault, "pqKeyHash").then((k) => BigInt(k) !== 0n),
+        read<bigint>(s.vault, "remainingAllowance"), pub.getBalance({ address: s.vault })]);
+    } catch (e) { log.unshift(result("no", reason(e))); }
+  }
+  const kp = s ? mldsa87.keygen(hexToBytes(s.pqSeed)) : undefined;
+  const step = (title: string, sub: string, label: string, on: boolean, done: boolean, f: () => Promise<unknown>) =>
+    h("div", { class: `step${done ? " done" : ""}` }, h("div", { class: "t" }, h("b", {}, title), h("small", {}, sub)),
+      h("button", { disabled: !on, onclick: (e: Event) => busy(e.currentTarget as HTMLButtonElement, async () => { try { await f(); } catch (err) { note("no", title, reason(err)); } await renderSandbox(); }) }, label));
+  const spend = (amount: string) => act(`Ordinary key spends ${amount} QOR`, s!.vault, encodeFunctionData({ abi, functionName: "spend", args: [account!, parseEther(amount)] }));
+
+  sandboxBox.replaceChildren(
+    s ? h("div", {}, ladder(level), h("p", { class: "note" }, "Your sandbox vault ", link(addrUrl(s.vault), short(s.vault)), ` holds ${qor(bal)}; the ordinary key may still spend ${qor(left)}. `,
+      h("a", { href: "#", onclick: (e: Event) => { e.preventDefault(); sandbox = undefined; localStorage.removeItem("tripwire.sandbox"); renderSandbox(); } }, "Start over"))) : "",
+    h("div", { class: "steps" },
+      step("1. Create a sandbox", "Deploys a registry and a vault you own, funded with 1 QOR. Cap 0.5 QOR, 0.05 QOR after the drill.", "Create", !s, !!s, async () => {
+        const canaryKey = generatePrivateKey(), pqSeed = toHex(crypto.getRandomValues(new Uint8Array(32)));
+        const rc = await act("Create sandbox", addr.factory, encodeFunctionData({ abi, functionName: "createSandbox",
+          args: [privateKeyToAccount(canaryKey).address, parseEther("0.5"), parseEther("0.05"), 86400n] }), { value: parseEther("1"), gas: 4_000_000n });
+        if (!rc) return;
+        for (const l of rc.logs) {
+          try {
+            const ev = decodeEventLog({ abi, data: l.data, topics: l.topics });
+            if (ev.eventName === "VaultCreated") sandbox = { owner: account!, vault: ev.args.vault, registry: ev.args.registry, canaryKey, pqSeed };
+          } catch { /* not ours */ }
+        }
+        localStorage.setItem("tripwire.sandbox", JSON.stringify(sandbox));
+      }),
+      step("2. Enroll a post-quantum key", "Your browser makes an ML-DSA-87 key; the chain checks you hold it.", "Enroll", !!s && !armed, armed, async () => {
+        const hash = keccak256(kp!.publicKey);
+        await act("Enroll ML-DSA-87 key", s!.vault, encodeFunctionData({ abi, functionName: "enroll",
+          args: [toHex(kp!.publicKey), toHex(mldsa87.sign(kp!.secretKey, hexToBytes(digests.enroll(s!.vault, hash))))] }));
+      }),
+      step("3. Spend 0.1 QOR with the ordinary key", "Inside the cap at level 0; refused once the drill has tightened it.", "Spend 0.1", !!s && armed, false, () => spend("0.1")),
+      step("4. Break the drill curve", drillKey ? "Sends the key your browser found. Level 0 → 1." : "Break the curve in the section above first.", "Reveal key", !!s && armed && level === 0 && !!drillKey, level >= 1, () =>
+        act("Reveal the drill key", s!.registry, encodeFunctionData({ abi, functionName: "proveDrillBreak", args: [drillKey!] }))),
+      step("5. Spend 0.01 QOR with the ordinary key", "Still fine at level 1, where 0.1 QOR is now refused.", "Spend 0.01", !!s && armed, false, () => spend("0.01")),
+      step("6. Trip the secp256k1 rung", "In a sandbox you hold the rung-2 canary key, so you can rehearse the real alarm. Level 1 → 2.", "Sign with canary", !!s && armed && level === 1, level >= 2, async () => {
+        const sg = await sign({ hash: await read<Hex>(s!.registry, "breakProofDigest", [account]), privateKey: s!.canaryKey });
+        await act("Canary key signs", s!.registry, encodeFunctionData({ abi, functionName: "proveSecp256k1Break", args: [sg.yParity ? 28 : 27, sg.r, sg.s] }));
+      }),
+      step("7. Spend 0.3 QOR with the post-quantum key", "Works at every level, above any cap. At level 2 it is the only way out.", "Spend with ML-DSA-87", !!s && armed, false, async () => {
+        const [nonce, block] = await Promise.all([read<bigint>(s!.vault, "nonce"), pub.getBlock()]);
+        const deadline = block.timestamp + 3600n, amount = parseEther("0.3");
+        await act("ML-DSA-87 spends 0.3 QOR", s!.vault, encodeFunctionData({ abi, functionName: "spendPQ",
+          args: [account!, amount, deadline, toHex(kp!.publicKey), toHex(mldsa87.sign(kp!.secretKey, hexToBytes(digests.spend(s!.vault, nonce, deadline, account!, amount))))] }));
+      })),
+    h("div", { class: "log", "aria-live": "polite" }, ...log.slice(0, 8)));
+}
+
+// ---------------------------------------------------------------- recorded proof
+function proofTable(part: string) {
+  return h("div", { class: "tablewrap" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", {}, "What happened"), h("th", {}, "Result"), h("th", {}, "Transaction"))),
+    h("tbody", {}, ...proofSteps.filter((s) => s.part === part).map((s) => h("tr", {},
+      h("td", {}, s.what),
+      h("td", {}, h("span", { class: `pill ${s.status === "success" ? "ok" : "no"}` }, s.status === "success" ? "Accepted" : "Refused"), s.reason ? h("div", { class: "note mono" }, s.reason.split("(")[0]) : null),
+      h("td", {}, link(txUrl(s.tx), short(s.tx))))))));
+}
+
+// ---------------------------------------------------------------- page
+document.getElementById("app")!.append(
+  h("header", { class: "top" }, h("div", { class: "brand" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"), walletBtn),
+  h("main", {},
+    h("div", { class: "hero" },
+      h("h1", {}, "A treasury that tightens the moment a curve breaks."),
+      h("p", { class: "lede" }, "Tripwire is a vault on QoreChain that watches two public keys nobody holds. When someone proves they broke one, the ordinary key's spending cap tightens on its own, and only an ML-DSA-87 signature, checked by QoreChain's native pqcVerify, still moves funds.")),
+    h("section", {}, h("h2", {}, "The live vault"), h("p", { class: "sub" }, "The alarm level only ever goes up, and anyone can raise it by presenting a proof. No admin, no oracle."), statusBox),
+    h("section", {}, h("h2", {}, "Try it, no wallet needed"),
+      h("p", { class: "sub" }, "Each button asks the deployed contracts on Diana what they would do. Nothing is sent and nothing is mocked: the answers are the contracts' own."),
+      h("div", { class: "grid" }, tryClassical(), tryForge(), tryDrill())),
+    h("section", {}, h("h2", {}, "Walk the whole ladder in your own sandbox"),
+      h("p", { class: "sub" }, "A sandbox is a private registry and vault. Its drill rung is the real one; its secp256k1 rung is a key your browser holds, so you can rehearse level 2 without touching anyone else's vault."), sandboxBox),
+    h("section", {}, h("h2", {}, "Already on chain"),
+      h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots.`),
+      h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B")),
+    h("section", {}, h("h2", {}, "What it does and does not claim"),
+      h("div", { class: "grid" },
+        h("div", { class: "card" }, h("h3", {}, "It reacts to a public break"), h("p", {}, "Tripwire trips when someone submits proof that a canary key was broken. It cannot see an attacker who breaks secp256k1 and stays quiet; the bounty-style canary is an incentive to show up, not a detector.")),
+        h("div", { class: "card" }, h("h3", {}, "Nobody chose the keys"), h("p", {}, "Both canary public keys come from hashing a public phrase, so no one ever held a private key for them. The contract re-derives them on chain.")),
+        h("div", { class: "card" }, h("h3", {}, "Any contract can read it"), h("p", {}, "The registry exposes one function, level(). The example bridge pauses operator releases at level 2 while depositors can still withdraw. ", link(addrUrl(addr.bridge), "See it"), "."))))),
+  h("footer", {}, "Built for Build Before Q-Day on the QoreChain Diana testnet. Testnet only, unaudited by a third party. ",
+    link(REPO, "Source and threat model"), " · ", link(SESSION, "Request changes")));
+
+refreshStatus();
+renderSandbox();
+setInterval(refreshStatus, 20_000);
