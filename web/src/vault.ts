@@ -75,6 +75,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
         capDrill: drill.value, period: String(config.period), initialDeposit: deposit.value };
     }
     if (backup.owner.toLowerCase() !== account.toLowerCase()) throw new Error("Connect the backup's owner account.");
+    mldsa87.keygen(hexToBytes(backup.pqSeed));
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
     const a = h("a", { href: url, download: `tripwire-${backup.vault ?? account}.json` }); a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
