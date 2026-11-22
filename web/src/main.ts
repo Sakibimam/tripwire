@@ -27,15 +27,20 @@ const DEAD: Hex = "0x000000000000000000000000000000000000dEaD";
 const SESSION = "https://app.devin.ai/sessions/a44ceb2c3f0149d5be119c9f29352e6c";
 const REPO = "https://github.com/Sakibimam/tripwire";
 
-function result(kind: "ok" | "no" | "info", ...kids: Child[]) { return h("div", { class: `result ${kind}`, role: "status" }, ...kids); }
+function result(kind: "ok" | "no" | "info", ...kids: Child[]) { return h("div", { class: `result ${kind}` }, ...kids); }
+const liveBox = () => h("div", { role: "status", "aria-live": "polite" });
 function setResult(box: HTMLElement, el: HTMLElement) { box.replaceChildren(el); }
 async function busy(btn: HTMLButtonElement, f: () => Promise<void>) {
-  btn.disabled = true;
-  try { await f(); } finally { btn.disabled = false; }
+  // aria-disabled, not disabled: a disabled button drops keyboard focus to the page body.
+  if (btn.getAttribute("aria-disabled") === "true") return;
+  btn.setAttribute("aria-disabled", "true");
+  try { await f(); } finally { btn.removeAttribute("aria-disabled"); }
 }
 
 // ---------------------------------------------------------------- live status
-const statusBox = h("div");
+const liveStatus = h("div");
+const statusBox = h("div", {}, liveStatus,
+  h("p", { class: "note" }, "Read live from Diana (chain 9800). Vault ", link(addrUrl(addr.vault), short(addr.vault)), ", registry ", link(addrUrl(addr.registry), short(addr.registry)), "."));
 const levelNames = [
   ["Normal", "Both canary keys are intact. The ordinary key spends up to the full cap."],
   ["Drill curve broken", "Someone revealed the 40-bit drill key. The ordinary key's cap drops."],
@@ -57,16 +62,15 @@ async function refreshStatus() {
       read<Hex>(addr.vault, "owner"), read<boolean>(addr.registry, "verifyDerivation"),
     ]);
     vaultOwner = owner;
-    statusBox.replaceChildren(
+    liveStatus.replaceChildren(
       ladder(level),
       h("div", { class: "grid" },
         stat("Vault balance", qor(bal), "held by the contract"),
         stat("Ordinary-key cap", qor(cap), `${qor(left)} left this period`),
         stat("Post-quantum key", BigInt(keyHash) ? "Enrolled" : "Not enrolled", BigInt(keyHash) ? `ML-DSA-87 · ${nonce} signature${nonce === 1n ? "" : "s"} used` : ""),
-        stat("Canary keys", derived ? "Verified" : "Mismatch", "re-derived on chain from public phrases")),
-      h("p", { class: "note" }, "Read live from Diana (chain 9800). Vault ", link(addrUrl(addr.vault), short(addr.vault)), ", registry ", link(addrUrl(addr.registry), short(addr.registry)), "."));
+        stat("Canary keys", derived ? "Verified" : "Mismatch", "re-derived on chain from public phrases")));
   } catch (e) {
-    statusBox.replaceChildren(result("no", `Could not reach the Diana testnet: ${reason(e)}`));
+    liveStatus.replaceChildren(result("no", `Could not reach the Diana testnet: ${reason(e)}`));
   }
 }
 
@@ -77,7 +81,7 @@ async function simulate(to: Hex, from: Hex, data: Hex): Promise<string | null> {
 
 function tryClassical() {
   const amount = h("input", { id: "sim-amount", value: "0.5", inputmode: "decimal" });
-  const out = h("div");
+  const out = liveBox();
   const run = async (as: "owner" | "stranger", btn: HTMLButtonElement) => busy(btn, async () => {
     out.replaceChildren();
     const text = amount.value.trim();
@@ -97,7 +101,7 @@ function tryClassical() {
 }
 
 function tryForge() {
-  const out = h("div");
+  const out = liveBox();
   const run = (btn: HTMLButtonElement, mode: "own-key" | "enrolled-key") => busy(btn, async () => {
     setResult(out, result("info", "Generating an ML-DSA-87 key in your browser and signing…"));
     await new Promise((r) => setTimeout(r, 30));
@@ -124,9 +128,9 @@ function tryForge() {
 
 let drillKey: bigint | undefined = localStorage.getItem("tripwire.drillKey") ? BigInt(localStorage.getItem("tripwire.drillKey")!) : undefined;
 function tryDrill() {
-  const out = h("div");
+  const out = liveBox();
   const run = (btn: HTMLButtonElement) => busy(btn, async () => {
-    const bar = h("progress", { max: "1", value: "0" });
+    const bar = h("progress", { max: "1", value: "0", "aria-label": "Drill curve search progress" });
     setResult(out, result("info", "Searching about 1.6 million curve points…", bar));
     const t = performance.now();
     drillKey = await breakDrill((f) => (bar.value = f));
@@ -253,7 +257,7 @@ async function renderSandbox() {
 
 // ---------------------------------------------------------------- recorded proof
 function proofTable(part: string) {
-  return h("div", { class: "tablewrap" }, h("table", {},
+  return h("div", { class: "tablewrap", tabindex: "0", role: "region", "aria-label": `Recorded transactions: ${part}` }, h("table", {},
     h("thead", {}, h("tr", {}, h("th", {}, "What happened"), h("th", {}, "Result"), h("th", {}, "Transaction"))),
     h("tbody", {}, ...proofSteps.filter((s) => s.part === part).map((s) => h("tr", {},
       h("td", {}, s.what),
