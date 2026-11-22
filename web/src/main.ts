@@ -96,7 +96,7 @@ function tryClassical() {
     out.replaceChildren();
     const text = amount.value.trim();
     if (!/^\d{1,12}(\.\d{1,18})?$/.test(text) || parseEther(text) === 0n) {
-      return show(result("no", "Enter a positive amount in QOR, like 0.5."));
+      return show(result("no", who, "not asked. Enter a positive amount in QOR, like 0.5."));
     }
     const wei = parseEther(text);
     const from = as === "owner" ? vaultOwner ?? (await read<Hex>(addr.vault, "owner")) : DEAD;
@@ -167,7 +167,7 @@ function tryDrill() {
 }
 
 // ---------------------------------------------------------------- wallet + sandbox
-type Sandbox = { owner: Hex; vault: Hex; registry: Hex; canaryKey: Hex; pqSeed: Hex };
+type Sandbox = { owner: Hex; factory?: Hex; vault: Hex; registry: Hex; canaryKey: Hex; pqSeed: Hex };
 let account: Hex | undefined;
 let provider: EIP1193Provider | undefined;
 // QoreX does not set window.ethereum: it announces itself over EIP-6963 and exposes window.qorex.evm.
@@ -199,18 +199,19 @@ async function connect() {
   }
   account = a;
   walletBtn.textContent = short(a);
-  if (sandbox && sandbox.owner.toLowerCase() !== a.toLowerCase()) sandbox = undefined;
+  // A saved sandbox counts only for this account and the factory this page talks to.
+  if (sandbox && (sandbox.owner.toLowerCase() !== a.toLowerCase() || sandbox.factory?.toLowerCase() !== addr.factory.toLowerCase())) sandbox = undefined;
   renderSandbox();
 }
 
 /** Simulate, then send. A refusal is shown first; "send anyway" records the failed receipt on chain. */
-async function act(label: string, to: Hex, data: Hex, opts: { value?: bigint; gas?: bigint; force?: boolean } = {}) {
+async function act(label: string, to: Hex, data: Hex, opts: { value?: bigint; gas?: bigint; force?: boolean; why?: string } = {}) {
   if (!account || !provider) throw new Error("Connect a wallet first.");
   const why = opts.force ? null : await (async () => {
     try { await pub.call({ to, account, data, value: opts.value }); return null; } catch (e) { return reason(e); }
   })();
   if (why) {
-    const again = h("button", { class: "ghost", onclick: () => act(label, to, data, { ...opts, force: true }).catch((e) => note("no", label, reason(e))) }, "Send anyway");
+    const again = h("button", { class: "ghost", onclick: () => act(label, to, data, { ...opts, force: true, why }).catch((e) => note("no", label, reason(e))) }, "Send anyway");
     note("no", label, `Refused: ${why}. `, again);
     return undefined;
   }
@@ -220,7 +221,7 @@ async function act(label: string, to: Hex, data: Hex, opts: { value?: bigint; ga
   const rc = await pub.waitForTransactionReceipt({ hash });
   log.shift();
   const native = await nativeHash(hash);
-  note(rc.status === "success" ? "ok" : "no", label, rc.status === "success" ? "Accepted on chain. " : "Refused on chain. ",
+  note(rc.status === "success" ? "ok" : "no", label, rc.status === "success" ? "Accepted on chain. " : `Refused on chain${opts.why ? `: ${opts.why}` : ""}. `,
     native ? link(txUrl(native), "Open in the explorer (Testnet)") : h("code", {}, hash));
   return rc.status === "success" ? rc : undefined;
 }
@@ -267,7 +268,7 @@ async function renderSandbox() {
         for (const l of rc.logs) {
           try {
             const ev = decodeEventLog({ abi, data: l.data, topics: l.topics });
-            if (ev.eventName === "VaultCreated") sandbox = { owner: account!, vault: ev.args.vault, registry: ev.args.registry, canaryKey, pqSeed };
+            if (ev.eventName === "VaultCreated") sandbox = { owner: account!, factory: addr.factory, vault: ev.args.vault, registry: ev.args.registry, canaryKey, pqSeed };
           } catch { /* not ours */ }
         }
         localStorage.setItem("tripwire.sandbox", JSON.stringify(sandbox));
@@ -277,10 +278,10 @@ async function renderSandbox() {
         await act("Enroll ML-DSA-87 key", s!.vault, encodeFunctionData({ abi, functionName: "enroll",
           args: [toHex(kp!.publicKey), toHex(mldsa87.sign(kp!.secretKey, hexToBytes(digests.enroll(s!.vault, hash))))] }), { value: parseEther("1") });
       }),
-      step("3. Spend 0.02 QOR with the ordinary key", "Inside the cap at level 0 and at level 1; refused at level 2.", "Spend 0.02", !!s && armed, false, () => spend("0.02")),
+      step("3. Spend 0.02 QOR with the ordinary key", "Inside the cap at level 0 and at level 1. At level 2 the button stays on so you can watch the vault refuse it.", "Spend 0.02", !!s && armed, false, () => spend("0.02")),
       step("4. Break the drill curve", drillKey ? "Sends the key your browser found. Level 0 → 1." : "Break the curve in the section above first.", "Reveal key", !!s && armed && level === 0 && !!drillKey, level >= 1, () =>
         act("Reveal the drill key", s!.registry, encodeFunctionData({ abi, functionName: "proveDrillBreak", args: [drillKey!] }))),
-      step("5. Try 0.1 QOR with the ordinary key", "Goes through at level 0. At level 1 the cap is 0.05 QOR per day, so the vault refuses it (OverCap).", "Try 0.1", !!s && armed, false, () => spend("0.1")),
+      step("5. Try 0.1 QOR with the ordinary key", "Goes through at level 0. At level 1 the cap is 0.05 QOR per day, so the vault refuses it (OverCap); at level 2 it refuses any ordinary spend.", "Try 0.1", !!s && armed, false, () => spend("0.1")),
       step("6. Trip the secp256k1 rung", "In a sandbox you hold the rung-2 canary key, so you can rehearse the real alarm. Level 1 → 2.", "Sign with canary", !!s && armed && level === 1, level >= 2, async () => {
         const sg = await sign({ hash: await read<Hex>(s!.registry, "breakProofDigest", [account]), privateKey: s!.canaryKey });
         await act("Canary key signs", s!.registry, encodeFunctionData({ abi, functionName: "proveSecp256k1Break", args: [sg.yParity ? 28 : 27, sg.r, sg.s] }));
