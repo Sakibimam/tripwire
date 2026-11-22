@@ -340,6 +340,19 @@ function keyReceipts() {
 }
 
 // ---------------------------------------------------------------- buyer loss bound
+function qanaryComparison() {
+  const rows = [
+    ["Chain and verifier", "QoreChain's native pqcVerify precompile; ML-DSA-87, the strongest ML-DSA level.", "Arbitrum One and ApeChain; ML-DSA-44/65 and Falcon-512 with Stylus or Solidity verifier contracts."],
+    ["Lowest rung", "A 40-bit drill curve your browser breaks in about a second; sandbox registries only.", "secp160r1 (160-bit)."],
+    ["Scope", "One vault for native QOR with one owner key. Smaller on purpose.", "Broader: ERC-7579 account modules, Safe owner module, per-asset caps, passkeys."],
+  ];
+  return h("section", {}, h("h2", {}, "What is new next to Qanary"),
+    h("div", { class: "tablewrap", tabindex: "0" }, h("table", {},
+      h("thead", {}, h("tr", {}, ...["", "Tripwire", "Qanary"].map((s) => h("th", {}, s)))),
+      h("tbody", {}, ...rows.map((row) => h("tr", {}, ...row.map((s) => h("td", {}, s))))))),
+    h("p", { class: "note" }, "What is new here is the chain's own verifier at ML-DSA-87, and an alarm anyone can rehearse end to end with real transactions in a sandbox where they hold the rung-2 key. ", link("https://github.com/RaYYeR220/qanary#readme", "Qanary"), " did the canary-vault idea first."));
+}
+
 function worstCase() {
   const quiet = h("p", {}, "If someone forges the ordinary key and stays quiet: at most 2 × capNormal in any one period, then one cap per period until you move the rest with ML-DSA-87. Live cap and period unavailable; reading Diana…");
   void Promise.all([read<bigint>(addr.vault, "capNormal"), read<bigint>(addr.vault, "period")]).then(([cap, period]) => {
@@ -362,6 +375,7 @@ document.getElementById("app")!.append(
       h("p", { class: "lede" }, "For the treasury lead of a DAO or protocol holding funds on QoreChain. Your ordinary (secp256k1) key keeps paying day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs your ML-DSA-87 key, checked by QoreChain's own pqcVerify precompile. The moment anyone proves on chain that secp256k1 is broken, the ordinary key drops to zero.")),
     worstCase(),
     keyReceipts(),
+    qanaryComparison(),
     h("section", {}, h("h2", {}, "Try it, no wallet needed"),
       h("p", { class: "sub" }, "Each button asks the deployed contracts on Diana what they would do. Nothing is sent and nothing is mocked: the answers are the contracts' own."),
       h("div", { class: "grid" }, tryClassical(), tryForge(), tryDrill())),
