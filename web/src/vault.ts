@@ -162,7 +162,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   const field = (label: string, input: HTMLInputElement) => h("div", {}, h("label", { for: input.id }, label), input);
   root.append(h("div", { class: "card" },
     h("p", {}, "On this registry the only rung is a public secp256k1 break: level 0 → 2. At level 2 the ordinary key is frozen and only ML-DSA-87 moves funds."),
-    h("div", { class: "row" }, h("div", {}, field("Cap per period at level 0 (QOR)", normal), risk), field("Period (days)", days), field("Initial deposit (QOR)", deposit)), error,
+    h("div", { class: "row" }, field("Cap per period at level 0 (QOR)", normal), field("Period (days)", days), field("Initial deposit (QOR)", deposit)), risk, error,
     h("p", { class: "note" }, "The backup contains your secret seed. Anyone holding it can spend all funds. Store it privately offline; this browser also stores it per owner account."),
     download, h("label", { for: saved.id }, saved, "I saved it, losing it means funds above the cap and everything at level 2 are unrecoverable"), create), dashboard, out);
   validate();
