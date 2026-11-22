@@ -10,10 +10,17 @@ Entry for [Build Before Q-Day](https://build.qorechain.io), Post-Quantum dApp tr
 | Alarm level | What was proven on chain | Ordinary key may spend | ML-DSA-87 key may spend |
 |---|---|---|---|
 | 0, normal | nothing | up to the cap per period | anything |
-| 1, drill broken | the private key of a 40-bit drill curve | up to a smaller cap | anything |
+| 1, drill broken (sandbox registries only) | the private key of a 40-bit drill curve | up to a smaller cap | anything |
 | 2, secp256k1 broken | a signature from the secp256k1 key nobody holds | nothing | anything |
 
 Levels only go up. There is no admin, no oracle and no upgrade path.
+
+- A vault is created empty and refuses deposits until its ML-DSA-87 key is enrolled; the first
+  deposit can ride with `enroll`. No vault holds funds without a post-quantum key bound to it.
+- A post-quantum authorisation is valid for at most 7 days and can be cancelled with a
+  post-quantum signature (`cancelPQ`).
+- The canonical registry has no drill rung: the drill key is public, so it must never change a
+  real vault's cap. Only sandbox registries from the factory have rung 1.
 
 ## What it does not do
 
@@ -22,8 +29,9 @@ Levels only go up. There is no admin, no oracle and no upgrade path.
 - It is not a guarantee of early warning. A real attacker may go for funded keys before the canary.
 - Below the cap, the ordinary key is trusted. The cap is the most a forged ordinary key can take
   per period before the alarm (up to twice the cap across a period boundary).
-- Rung 1 is a drill. A 40-bit curve falls to a laptop in a second and says nothing about quantum
-  computers; it exists so the whole alarm path can be exercised for real.
+- Rung 1 is a drill, and only in sandboxes. A 40-bit curve falls to a laptop in a second and says
+  nothing about quantum computers; it exists so the whole alarm path can be rehearsed for real.
+- A signed post-quantum authorisation can be submitted by anyone until it expires or is cancelled.
 - It has had no human audit. Testnet only.
 
 ## Contracts
@@ -39,14 +47,15 @@ Levels only go up. There is no admin, no oracle and no upgrade path.
 
 | Contract | Address |
 |---|---|
-| CanaryRegistry | [`0xa94220d049FF0B7Efb5a54DbD20DbdA96Cc434B2`](https://explore.qore.network/address/0xa94220d049FF0B7Efb5a54DbD20DbdA96Cc434B2) |
-| TripwireFactory | [`0xcE72e7c58f9E87013370dE38D899d4C6C3faA020`](https://explore.qore.network/address/0xcE72e7c58f9E87013370dE38D899d4C6C3faA020) |
-| TripwireVault | [`0x377608e18A90AA5B7912432FB4Ecec4c3E90C9d0`](https://explore.qore.network/address/0x377608e18A90AA5B7912432FB4Ecec4c3E90C9d0) |
-| CanaryPausedBridge | [`0xDAB79D84d0f756C48a9Cd7bA94306C84523c5139`](https://explore.qore.network/address/0xDAB79D84d0f756C48a9Cd7bA94306C84523c5139) |
+| CanaryRegistry | [`0xB447BC409490Abc64cbAC98821848640DBb334Fa`](https://explore.qore.network/address/0xB447BC409490Abc64cbAC98821848640DBb334Fa) |
+| TripwireFactory | [`0xa7BBF73C25f02374978B1F2299CD52A6d69E7770`](https://explore.qore.network/address/0xa7BBF73C25f02374978B1F2299CD52A6d69E7770) |
+| TripwireVault | [`0x336877C1eF790478E4FA30a1a2bAE4233d06bC6d`](https://explore.qore.network/address/0x336877C1eF790478E4FA30a1a2bAE4233d06bC6d) |
+| CanaryPausedBridge | [`0x7a95a9c3c14675D9026FB6705abfD5e4E1fFcAf1`](https://explore.qore.network/address/0x7a95a9c3c14675D9026FB6705abfD5e4E1fFcAf1) |
 
-**[docs/PROOF.md](docs/PROOF.md)** lists 18 real transactions, 10 accepted and 8 refused, each with
-an explorer link: a post-quantum spend of twice the cap, a replay, an attacker's key and a forged
-signature each refused, the drill break tightening the cap, and at level 2 the ordinary key refused
+**[docs/PROOF.md](docs/PROOF.md)** lists 23 real transactions, 11 accepted and 12 refused, each with
+an explorer link: a deposit before enrollment refused, the public drill key refused by the canonical
+registry, a post-quantum spend above the cap, a replay, an attacker's key and a forged signature each
+refused, a cancelled authorisation refused, the drill break tightening a sandbox's cap, and at level 2 the ordinary key refused
 while the post-quantum spend goes through. Deploy transactions are in
 [`deployments/diana.json`](deployments/diana.json).
 
@@ -96,7 +105,8 @@ npx tsx scripts/proof.ts                                # reruns the whole proof
 ## Security
 
 [docs/AUDIT.md](docs/AUDIT.md) has the review, the findings and the test for each. The two-stage
-QCAI audit has not been run yet; its reports will go in `docs/audit/`.
+QCAI audit has not been run yet (each run costs 150 QOR on the dashboard); its reports will go in
+`docs/audit/`.
 
 Threat model in short: the attacker can forge any secp256k1 signature, including the owner's, and
 can read every pending transaction. They cannot forge ML-DSA-87. Tripwire bounds what that

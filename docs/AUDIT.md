@@ -8,7 +8,8 @@ Scope: `src/CanaryRegistry.sol`, `src/DrillCurve.sol`, `src/TripwireVault.sol`, 
 | Review | Date | Status |
 |---|---|---|
 | Manual review of every contract, with a test per finding | 2026-11-22 | done, table below |
-| QCAI audit, stage 1 (Ethereum / EVM-Solidity setting) | | **not run yet**: the dashboard needs a signed-in account |
+| Independent attack review (fork tests against the live deployment) | 2026-11-22 | done, findings 3, 5, 8 and 9 below; no way found for a stranger to move funds or pass the post-quantum check |
+| QCAI audit, stage 1 (Ethereum / EVM-Solidity setting) | | **not run yet**: each run costs 150 QOR from a dashboard wallet |
 | QCAI audit, stage 2 (same setting, final contracts) | | **not run yet** |
 
 The QCAI reports will be saved, dated, under [`docs/audit/`](audit/) and their findings added to
@@ -20,9 +21,12 @@ the table below. Nothing here has been reviewed by a human auditor. Do not put r
 |---|---|---|---|---|
 | 1 | High | `spendPQ` read `registry.level()` directly. A registry that reverted or burned gas would have blocked the post-quantum path, the one path that must never close. `createVault` accepts any registry address. | Fixed: `TripwireVault.level()` now calls the registry with a 50,000 gas allowance and treats a revert, a wrong-sized answer or a value above 2 as level 2. The ordinary key freezes; the post-quantum path stays open. Contracts redeployed. | `test_brokenRegistryFailsClosedAndPqPathStaysOpen`, `test_brokenRegistryRefusesEnrollment` |
 | 2 | Medium | The cap is a fixed window, not a rolling one: the ordinary key can spend the cap at the end of one period and again at the start of the next. | Accepted and documented. The worst case in any span of one period is twice the cap. Choose the cap with that in mind. | `testFuzz_ownerNeverExceedsCapInAPeriod` |
-| 3 | Medium | Before `enroll`, the vault has no post-quantum key. Whoever holds the owner's ordinary key at that moment chooses it. | Accepted and documented: nothing can be spent before enrollment, and enrollment is refused at level 2, so a forged owner key cannot enroll after the alarm. Enroll before funding. A vault that was never enrolled when level 2 is reached is locked for good. | `test_nothingSpendableBeforeEnrollment`, `test_enrollNeedsOwnerAndProofOfPossession` |
+| 3 | High | Before `enroll`, the vault had no post-quantum key but could already hold funds. Whoever held the owner's ordinary key then could enroll their own ML-DSA-87 key and take permanent control. | Fixed: constructors and the factory are not payable and `receive()` reverts with `NotArmed` until a key is enrolled; `enroll` is payable and carries the first deposit. No vault holds funds without a bound ML-DSA-87 key. Limit that remains: the owner key still chooses the ML-DSA-87 key of an empty vault. | `test_unenrolledVaultRefusesDeposits`, `test_enrollCarriesFirstDeposit` |
 | 4 | Low | A pending `proveDrillBreak` transaction reveals the drill key, so someone else can copy it and be logged as `drillBreaker`. | Accepted: the proof is the secret itself and nothing is paid out. The secp256k1 proof is bound to the claimant and cannot be copied this way. | `test_secpProofIsBoundToClaimant` family in `CanaryRegistry.t.sol` |
-| 5 | Low | Anyone can trip level 1 at any time, which lowers every reading vault's cap to `capDrill`. | By design: rung 1 is a drill, and it only ever tightens. Set `capDrill` to an amount you can operate with. | `invariant_capsOnlyTighten` |
+| 5 | High | Anyone could raise the canonical registry to level 1 for free with the published drill key, cutting every reading vault's cap for good. | Fixed: the canonical registry is deployed with `drillRung = false` and `proveDrillBreak` reverts with `DrillRungOff`; `isCanonical()` requires it. Only sandbox registries have rung 1. | `test_canonicalRegistryRefusesDrillKey`; refused on chain in PROOF.md |
+| 8 | Medium | Funds sent to an unenrolled vault at level 2 were stuck for good: `enroll` is refused there and every spend needs a key. | Fixed by finding 3: an unenrolled vault accepts no deposit at any level. Forced transfers (`selfdestruct`) to an unenrolled vault at level 2 remain unrecoverable; nobody can be tricked into one through the vault or factory. | `test_unenrolledVaultAtLevel2TakesNothing` |
+| 9 | Medium | A signed post-quantum authorisation could not be cancelled and its deadline had no upper limit. | Fixed: a deadline more than 7 days ahead reverts with `DeadlineTooFar`, and `cancelPQ` voids the outstanding nonce with a post-quantum signature. Until then anyone may submit a signed authorisation; that is by design. | `test_deadlineTooFarRefused`, `test_cancelVoidsOutstandingAuthorisation` |
+| 10 | Info | One ML-DSA-87 key was enrolled in several vaults during testing. | The proof script now makes one key per vault. Superseded testnet vaults from earlier deployments still exist and hold test QOR; they are not part of this release. | |
 | 6 | Info | Post-quantum signatures are public once submitted. | Each is bound to chain id, vault address, nonce, deadline and the exact action, and the nonce is advanced before any transfer. | replay, cross-vault, cross-chain and tamper tests in `TripwireVault.t.sol` |
 | 7 | Info | `pqcVerify` is a chain precompile and could be absent or misbehave on another chain. | The vault fails closed on a missing precompile, a revert, or any answer that is not exactly `true`. | `test_failsClosedOnNonBooleanAnswer` and neighbours |
 
@@ -48,6 +52,6 @@ is done by the chain. Here is what the contracts rely on:
 
 ## Tests
 
-`forge test`: 56 tests in 3 suites, including fuzz tests and 5 invariants (64 runs, 4,096 calls).
+`forge test`: 62 tests in 3 suites, including fuzz tests and 5 invariants (64 runs, 4,096 calls).
 Foundry cannot run the real precompile, so the unit tests use a stand-in; the real one is exercised
-by `scripts/spike-pqcverify.ts` and by the 18 testnet transactions in [`PROOF.md`](PROOF.md).
+by `scripts/spike-pqcverify.ts` and by the 23 testnet transactions in [`PROOF.md`](PROOF.md).

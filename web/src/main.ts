@@ -232,8 +232,12 @@ function note(kind: "ok" | "no" | "info", label: string, ...kids: Child[]) {
 async function renderSandbox() {
   if (!account) {
     sandboxBox.replaceChildren(h("div", { class: "card" },
-      h("p", {}, "Connect a wallet on the Diana testnet to create a registry and vault of your own and walk every level with real transactions. On QoreChain your account needs a registered post-quantum key and an open EVM window before it can send EVM transactions; QoreX sets both up, and the README shows the command-line way."),
-      h("p", { class: "note" }, "QoreX starts on mainnet. To switch it to Diana, open its settings, click the version number 7 times to turn on Developer mode, then choose the Diana testnet."),
+      h("p", {}, "Connect a wallet on the Diana testnet to create a registry and vault of your own and walk every level with real transactions. On QoreChain your account needs a registered post-quantum key and an open EVM window before it can send EVM transactions; the README shows the command-line way."),
+      h("ol", { class: "note" },
+        h("li", {}, "QoreX starts on mainnet. Open its settings, click the version number 7 times to turn on Developer mode, then choose \"Switch to testnet (diana)\"."),
+        h("li", {}, "Add an EVM (Ethereum, coin type 60) account in QoreX; its default account is the native one and cannot send these transactions."),
+        h("li", {}, "Get test QOR from the faucet, then open an EVM window of at least 5 QOR and 10 sends. QoreX counts each send's value plus its maximum fee against the window, so the seven steps use about 4 QOR of it while spending about 2."),
+        h("li", {}, "QoreX shows each step as an \"unknown contract call\" with a high maximum fee. That is expected: it does not know Tripwire's contracts, and the fee actually paid is far lower.")),
       h("button", { onclick: () => connect().catch((e) => alert(reason(e))) }, "Connect wallet")));
     return;
   }
@@ -273,10 +277,10 @@ async function renderSandbox() {
         await act("Enroll ML-DSA-87 key", s!.vault, encodeFunctionData({ abi, functionName: "enroll",
           args: [toHex(kp!.publicKey), toHex(mldsa87.sign(kp!.secretKey, hexToBytes(digests.enroll(s!.vault, hash))))] }), { value: parseEther("1") });
       }),
-      step("3. Spend 0.1 QOR with the ordinary key", "Inside the cap at level 0; refused once the drill has tightened it.", "Spend 0.1", !!s && armed, false, () => spend("0.1")),
+      step("3. Spend 0.02 QOR with the ordinary key", "Inside the cap at level 0 and at level 1; refused at level 2.", "Spend 0.02", !!s && armed, false, () => spend("0.02")),
       step("4. Break the drill curve", drillKey ? "Sends the key your browser found. Level 0 → 1." : "Break the curve in the section above first.", "Reveal key", !!s && armed && level === 0 && !!drillKey, level >= 1, () =>
         act("Reveal the drill key", s!.registry, encodeFunctionData({ abi, functionName: "proveDrillBreak", args: [drillKey!] }))),
-      step("5. Spend 0.01 QOR with the ordinary key", "Still fine at level 1, where 0.1 QOR is now refused.", "Spend 0.01", !!s && armed, false, () => spend("0.01")),
+      step("5. Try 0.1 QOR with the ordinary key", "Goes through at level 0. At level 1 the cap is 0.05 QOR per day, so the vault refuses it (OverCap).", "Try 0.1", !!s && armed, false, () => spend("0.1")),
       step("6. Trip the secp256k1 rung", "In a sandbox you hold the rung-2 canary key, so you can rehearse the real alarm. Level 1 → 2.", "Sign with canary", !!s && armed && level === 1, level >= 2, async () => {
         const sg = await sign({ hash: await read<Hex>(s!.registry, "breakProofDigest", [account]), privateKey: s!.canaryKey });
         await act("Canary key signs", s!.registry, encodeFunctionData({ abi, functionName: "proveSecp256k1Break", args: [sg.yParity ? 28 : 27, sg.r, sg.s] }));
