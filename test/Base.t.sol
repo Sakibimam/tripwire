@@ -7,7 +7,8 @@ import {TripwireVault} from "../src/TripwireVault.sol";
 
 /// Stand-in for the pqcVerify precompile on Foundry's local EVM, which has none.
 /// A signature is "valid" when its first 32 bytes equal keccak256("ok", pubkey, message).
-/// The real precompile is exercised in test/Fork.t.sol and on the Diana testnet.
+/// The real precompile cannot run in Foundry (a fork does not carry chain precompiles), so it is
+/// exercised by scripts/spike-pqcverify.ts and by the transactions in docs/PROOF.md.
 contract MockPqcVerify {
     function pqcVerify(bytes calldata pubkey, bytes calldata signature, bytes calldata message) external pure returns (bool) {
         if (signature.length < 32) return false;

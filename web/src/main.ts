@@ -79,8 +79,12 @@ function tryClassical() {
   const amount = h("input", { id: "sim-amount", value: "0.5", inputmode: "decimal" });
   const out = h("div");
   const run = async (as: "owner" | "stranger", btn: HTMLButtonElement) => busy(btn, async () => {
-    let wei: bigint;
-    try { wei = parseEther(amount.value.trim()); } catch { return setResult(out, result("no", "Enter an amount in QOR, like 0.5.")); }
+    out.replaceChildren();
+    const text = amount.value.trim();
+    if (!/^\d{1,12}(\.\d{1,18})?$/.test(text) || parseEther(text) === 0n) {
+      return setResult(out, result("no", "Enter a positive amount in QOR, like 0.5."));
+    }
+    const wei = parseEther(text);
     const from = as === "owner" ? vaultOwner ?? (await read<Hex>(addr.vault, "owner")) : DEAD;
     const why = await simulate(addr.vault, from, encodeFunctionData({ abi, functionName: "spend", args: [DEAD, wei] }));
     setResult(out, why ? result("no", h("b", {}, "Refused. "), why) : result("ok", h("b", {}, "Would be accepted. "), `${qor(wei)} is inside what the ordinary key may spend right now.`));

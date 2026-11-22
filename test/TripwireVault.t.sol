@@ -283,7 +283,7 @@ contract TripwireVaultTest is Base {
     function testFuzz_pqTamperedSignatureRefused(uint16 index, uint8 flip) public {
         vm.assume(flip != 0);
         bytes memory sig = _spendSig(alice, 1 ether);
-        uint256 i = bound(index, 0, 31); // the bytes the mock checks; the fork test covers the real thing
+        uint256 i = bound(index, 0, 31); // the bytes the mock checks; the real precompile is covered by docs/PROOF.md
         sig[i] = bytes1(uint8(sig[i]) ^ flip);
         vm.expectRevert(TripwireVault.BadPqSignature.selector);
         vault.spendPQ(alice, 1 ether, deadline, pqKey, sig);
