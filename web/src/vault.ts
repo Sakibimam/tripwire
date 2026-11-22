@@ -1,7 +1,7 @@
 import { mldsa87 } from "@qorechain/pqc";
 import { createWalletClient, custom, decodeEventLog, encodeFunctionData, hexToBytes, isAddress, keccak256, parseAbi, toHex, type EIP1193Provider, type Hex } from "viem";
 import { abi, addr, addrUrl, diana, digests, pub, qor, reason, txUrl, nativeHash } from "./chain";
-import { amount, configuration, parseBackup, type Backup } from "./vault-model";
+import { amount, configuration, exposure, parseBackup, type Backup } from "./vault-model";
 
 type Child = Node | string;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
@@ -26,6 +26,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   const deposit = h("input", { id: "vault-deposit", value: "1", inputmode: "decimal" });
   const saved = h("input", { type: "checkbox", id: "vault-saved" });
   const error = h("div", { class: "result no", role: "status" });
+  const risk = h("p", { class: "note", id: "vault-exposure", "aria-live": "polite" });
   const create = h("button", { disabled: true }, "Create vault");
   const download = h("button", {}, "Download key backup JSON");
   const fields = [normal, days, deposit];
@@ -41,6 +42,8 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     catch { message("Browser storage is unavailable. Keep the downloaded backup safe."); }
   };
   function validate() {
+    try { risk.textContent = exposure(normal.value, days.value); }
+    catch { risk.textContent = "Enter a valid cap and period to see the ordinary-key leak exposure."; }
     try { configuration(normal.value, days.value, deposit.value); error.textContent = ""; }
     catch (e) { error.textContent = reason(e); }
     create.disabled = running || !!error.textContent || !backup || !!backup.vault || !downloaded || !saved.checked || backup.owner.toLowerCase() !== getWallet().account?.toLowerCase();
@@ -159,7 +162,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   const field = (label: string, input: HTMLInputElement) => h("div", {}, h("label", { for: input.id }, label), input);
   root.append(h("div", { class: "card" },
     h("p", {}, "On this registry the only rung is a public secp256k1 break: level 0 → 2. At level 2 the ordinary key is frozen and only ML-DSA-87 moves funds."),
-    h("div", { class: "row" }, field("Cap per period at level 0 (QOR)", normal), field("Period (days)", days), field("Initial deposit (QOR)", deposit)), error,
+    h("div", { class: "row" }, h("div", {}, field("Cap per period at level 0 (QOR)", normal), risk), field("Period (days)", days), field("Initial deposit (QOR)", deposit)), error,
     h("p", { class: "note" }, "The backup contains your secret seed. Anyone holding it can spend all funds. Store it privately offline; this browser also stores it per owner account."),
     download, h("label", { for: saved.id }, saved, "I saved it, losing it means funds above the cap and everything at level 2 are unrecoverable"), create), dashboard, out);
   validate();

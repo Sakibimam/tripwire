@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { amount, configuration, parseBackup } from "./src/vault-model";
+import { amount, configuration, exposure, parseBackup } from "./src/vault-model";
 import { addr } from "./src/chain";
 
 const owner = "0x1111111111111111111111111111111111111111";
@@ -20,4 +20,10 @@ test("backup schema, owner, chain, registry and seed are checked", () => {
   for (const value of [null, {}, { ...backup, chainId: 1 }, { ...backup, owner: addr.registry }, { ...backup, registry: owner }, { ...backup, pqSeed: "0xab" }, { ...backup, vault: "bad" }, { ...backup, capDrill: "2" }, { ...backup, period: "0" }]) {
     assert.throws(() => parseBackup(value, owner));
   }
+});
+test("exposure uses exact cap arithmetic and the entered period", () => {
+  assert.match(exposure("1.25", "2"), /up to 2.5 QOR.*up to 1.25 QOR per period \(172800 seconds \/ 2 days\)/);
+  assert.match(exposure("0.000000000000000001", "1"), /0.000000000000000002 QOR/);
+  assert.throws(() => exposure("", "1"));
+  assert.throws(() => exposure("1", "0"));
 });
