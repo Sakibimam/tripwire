@@ -50,7 +50,7 @@ const statusBox = h("div", {}, liveStatus,
   h("p", { class: "note" }, "Read live from Diana (chain 9800). Vault ", link(addrUrl(addr.vault), short(addr.vault)), ", registry ", link(addrUrl(addr.registry), short(addr.registry)), "."));
 const levelNames = [
   ["Normal", "Both canary keys are intact. The ordinary key spends up to the full cap."],
-  ["Drill curve broken", "Someone revealed the 40-bit drill key. The ordinary key's cap drops."],
+  ["Drill curve broken", "Rehearsal registries only: someone revealed the 40-bit drill key. The ordinary key's cap drops."],
   ["secp256k1 broken", "The key nobody holds has signed. The ordinary key is frozen; only ML-DSA-87 moves funds."],
 ];
 function ladder(level: number) {
@@ -157,11 +157,12 @@ function tryDrill() {
     const secs = ((performance.now() - t) / 1000).toFixed(1);
     const why = await simulate(addr.registry, DEAD, encodeFunctionData({ abi, functionName: "proveDrillBreak", args: [drillKey] }));
     setResult(out, result(why ? "info" : "ok", h("b", {}, `Found in ${secs}s: `), h("code", {}, String(drillKey)), h("br"),
-      why ? `The live registry answered: ${why}.` : "The live registry would accept this key and move every vault that reads it to level 1. Anyone may send it; no permission is needed. Level 1 is the drill: it only lowers the ordinary key's cap and freezes nothing. We have left the shared registry at level 0 so each visitor sees the starting state; send the key to a registry of your own in the sandbox below."));
+      why ? `That is the right key, and the live registry refuses it (${why.split(":")[0]}). The key is public, so a rung anyone can trip for free must never touch a real vault: the live registry is built without the drill rung. Sandbox registries have it; send the key to one of your own below.`
+        : "The live registry accepted this key in a dry run. That should not happen: please report it."));
     renderSandbox();
   }, out);
   return h("div", { class: "card" }, h("h3", {}, "Break the drill curve"),
-    h("p", {}, "Rung 1 is a 40-bit elliptic curve, weak on purpose. Your browser recovers its private key in seconds by ordinary search (baby-step giant-step). A real curve would need a quantum computer; this rung exists so the alarm can be rehearsed for real."),
+    h("p", {}, "Rung 1 is a 40-bit elliptic curve, weak on purpose. Your browser recovers its private key in seconds by ordinary search (baby-step giant-step). A real curve would need a quantum computer; this rung exists only in sandbox registries, so the alarm can be rehearsed for real."),
     h("button", { onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement) }, "Break it in my browser"), out);
 }
 
@@ -169,13 +170,25 @@ function tryDrill() {
 type Sandbox = { owner: Hex; vault: Hex; registry: Hex; canaryKey: Hex; pqSeed: Hex };
 let account: Hex | undefined;
 let provider: EIP1193Provider | undefined;
+// QoreX does not set window.ethereum: it announces itself over EIP-6963 and exposes window.qorex.evm.
+const announced: { rdns: string; provider: EIP1193Provider }[] = [];
+window.addEventListener("eip6963:announceProvider", (e) => {
+  const d = (e as CustomEvent).detail as { info?: { rdns?: string }; provider?: EIP1193Provider };
+  if (d?.provider) announced.push({ rdns: d.info?.rdns ?? "", provider: d.provider });
+});
+window.dispatchEvent(new Event("eip6963:requestProvider"));
+function findProvider(): EIP1193Provider | undefined {
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+  const w = window as unknown as { ethereum?: EIP1193Provider; qorex?: { evm?: EIP1193Provider } };
+  return announced.find((a) => a.rdns === "network.qore.qorex")?.provider ?? w.qorex?.evm ?? announced[0]?.provider ?? w.ethereum;
+}
 let sandbox: Sandbox | undefined = JSON.parse(localStorage.getItem("tripwire.sandbox") || "null") || undefined;
 const log: HTMLElement[] = [];
 const walletBtn = h("button", { class: "ghost", onclick: () => connect().catch((e) => alert(reason(e))) }, "Connect wallet");
 const sandboxBox = h("div");
 
 async function connect() {
-  provider = (window as unknown as { ethereum?: EIP1193Provider }).ethereum;
+  provider = findProvider();
   if (!provider) throw new Error("No wallet found. Install QoreX or another EVM wallet, then reload.");
   const [a] = (await provider.request({ method: "eth_requestAccounts" })) as Hex[];
   try {
@@ -220,6 +233,7 @@ async function renderSandbox() {
   if (!account) {
     sandboxBox.replaceChildren(h("div", { class: "card" },
       h("p", {}, "Connect a wallet on the Diana testnet to create a registry and vault of your own and walk every level with real transactions. On QoreChain your account needs a registered post-quantum key and an open EVM window before it can send EVM transactions; QoreX sets both up, and the README shows the command-line way."),
+      h("p", { class: "note" }, "QoreX starts on mainnet. To switch it to Diana, open its settings, click the version number 7 times to turn on Developer mode, then choose the Diana testnet."),
       h("button", { onclick: () => connect().catch((e) => alert(reason(e))) }, "Connect wallet")));
     return;
   }
@@ -241,10 +255,10 @@ async function renderSandbox() {
     s ? h("div", {}, ladder(level), h("p", { class: "note" }, "Your sandbox vault ", link(addrUrl(s.vault), short(s.vault)), ` holds ${qor(bal)}; the ordinary key may still spend ${qor(left)}. `,
       h("a", { href: "#", onclick: (e: Event) => { e.preventDefault(); sandbox = undefined; localStorage.removeItem("tripwire.sandbox"); renderSandbox(); } }, "Start over"))) : "",
     h("div", { class: "steps" },
-      step("1. Create a sandbox", "Deploys a registry and a vault you own, funded with 1 QOR. Cap 0.5 QOR, 0.05 QOR after the drill.", "Create", !s, !!s, async () => {
+      step("1. Create a sandbox", "Deploys a rehearsal registry and an empty vault you own. Cap 0.5 QOR, 0.05 QOR after the drill.", "Create", !s, !!s, async () => {
         const canaryKey = generatePrivateKey(), pqSeed = toHex(crypto.getRandomValues(new Uint8Array(32)));
         const rc = await act("Create sandbox", addr.factory, encodeFunctionData({ abi, functionName: "createSandbox",
-          args: [privateKeyToAccount(canaryKey).address, parseEther("0.5"), parseEther("0.05"), 86400n] }), { value: parseEther("1"), gas: 4_000_000n });
+          args: [privateKeyToAccount(canaryKey).address, parseEther("0.5"), parseEther("0.05"), 86400n] }), { gas: 4_000_000n });
         if (!rc) return;
         for (const l of rc.logs) {
           try {
@@ -254,10 +268,10 @@ async function renderSandbox() {
         }
         localStorage.setItem("tripwire.sandbox", JSON.stringify(sandbox));
       }),
-      step("2. Enroll a post-quantum key", "Your browser makes an ML-DSA-87 key; the chain checks you hold it.", "Enroll", !!s && !armed, armed, async () => {
+      step("2. Enroll a post-quantum key", "Your browser makes an ML-DSA-87 key; the chain checks you hold it. The vault takes no deposit before this, so 1 QOR goes in with it.", "Enroll", !!s && !armed, armed, async () => {
         const hash = keccak256(kp!.publicKey);
         await act("Enroll ML-DSA-87 key", s!.vault, encodeFunctionData({ abi, functionName: "enroll",
-          args: [toHex(kp!.publicKey), toHex(mldsa87.sign(kp!.secretKey, hexToBytes(digests.enroll(s!.vault, hash))))] }));
+          args: [toHex(kp!.publicKey), toHex(mldsa87.sign(kp!.secretKey, hexToBytes(digests.enroll(s!.vault, hash))))] }), { value: parseEther("1") });
       }),
       step("3. Spend 0.1 QOR with the ordinary key", "Inside the cap at level 0; refused once the drill has tightened it.", "Spend 0.1", !!s && armed, false, () => spend("0.1")),
       step("4. Break the drill curve", drillKey ? "Sends the key your browser found. Level 0 → 1." : "Break the curve in the section above first.", "Reveal key", !!s && armed && level === 0 && !!drillKey, level >= 1, () =>
@@ -296,7 +310,7 @@ document.getElementById("app")!.append(
     h("section", {}, h("h2", {}, "Try it, no wallet needed"),
       h("p", { class: "sub" }, "Each button asks the deployed contracts on Diana what they would do. Nothing is sent and nothing is mocked: the answers are the contracts' own."),
       h("div", { class: "grid" }, tryClassical(), tryForge(), tryDrill())),
-    h("section", {}, h("h2", {}, "The live vault"), h("p", { class: "sub" }, "The alarm level only ever goes up, and anyone can raise it by presenting a proof. No admin, no oracle."), statusBox),
+    h("section", {}, h("h2", {}, "The live vault"), h("p", { class: "sub" }, "The alarm level only ever goes up. On this registry the one thing that raises it is a signature from the secp256k1 key nobody holds. No admin, no oracle."), statusBox),
     h("section", {}, h("h2", {}, "Walk the whole ladder in your own sandbox"),
       h("p", { class: "sub" }, "A sandbox is a private registry and vault. Its drill rung is the real one; its secp256k1 rung is a key your browser holds, so you can rehearse level 2 without touching anyone else's vault."), sandboxBox),
     h("section", {}, h("h2", {}, "Already on chain"),

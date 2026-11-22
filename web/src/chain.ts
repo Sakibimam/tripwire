@@ -44,7 +44,7 @@ export const abi = parseAbi([
   "function currentCap() view returns (uint256)",
   "function remainingAllowance() view returns (uint256)",
   "function registry() view returns (address)",
-  "function enroll(bytes pqPubkey, bytes possessionSig)",
+  "function enroll(bytes pqPubkey, bytes possessionSig) payable",
   "function spend(address to, uint256 amount)",
   "function spendPQ(address to, uint256 amount, uint256 deadline, bytes pqPubkey, bytes pqSig)",
   "function verifyDerivation() pure returns (bool)",
@@ -52,13 +52,13 @@ export const abi = parseAbi([
   "function proveDrillBreak(uint256 privateKey)",
   "function breakProofDigest(address claimant) view returns (bytes32)",
   "function proveSecp256k1Break(uint8 v, bytes32 r, bytes32 s)",
-  "function createSandbox(address sandboxCanary, uint256 capNormal, uint256 capDrill, uint256 period) payable returns (address registry, address vault)",
+  "function createSandbox(address sandboxCanary, uint256 capNormal, uint256 capDrill, uint256 period) returns (address registry, address vault)",
   "function release(address depositor, address to, uint256 amount)",
   "event VaultCreated(address indexed owner, address indexed vault, address indexed registry, bool sandbox)",
   "error NotOwner()", "error NotArmed()", "error OwnerKeyFrozen()", "error AlreadyArmed()", "error ZeroAddress()", "error ZeroAmount()",
   "error BadConfig()", "error Expired()", "error WrongPqKey()", "error BadPqSignature()", "error OverCap(uint256 requested, uint256 remaining)",
   "error TransferFailed()", "error Reentrancy()", "error AlreadyBroken()", "error InvalidProof()", "error ZeroCanary()",
-  "error Paused(uint8 level)", "error NotOperator()", "error Insufficient()",
+  "error DrillRungOff()", "error DeadlineTooFar()", "error Paused(uint8 level)", "error NotOperator()", "error Insufficient()",
 ]);
 
 const typehash = (s: string) => keccak256(stringToBytes(s));
