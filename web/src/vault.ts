@@ -1,7 +1,7 @@
 import { mldsa87 } from "@qorechain/pqc";
 import { createWalletClient, custom, decodeEventLog, encodeFunctionData, hexToBytes, isAddress, keccak256, parseAbi, toHex, type EIP1193Provider, type Hex } from "viem";
 import { abi, addr, addrUrl, diana, digests, pub, qor, reason, txUrl, nativeHash } from "./chain";
-import { amount, configuration, exposure, parseBackup, type Backup } from "./vault-model";
+import { amount, configuration, exposure, metadata, parseBackup, parseMetadata, type VaultRecord } from "./vault-model";
 
 type Child = Node | string;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
@@ -17,7 +17,13 @@ const link = (href: string, text: string) => h("a", { href, target: "_blank", re
 const factoryAbi = parseAbi(["function createVault(address registry,uint256 capNormal,uint256 capDrill,uint256 period) returns (address vault)"]);
 
 export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Provider }) {
-  let backup: Backup | undefined, downloaded = false, running = false;
+  let backup: VaultRecord | undefined, downloaded = false, running = false;
+  try {
+    for (const key of Object.keys(localStorage).filter((key) => key.startsWith("tripwire.vault."))) {
+      try { localStorage.setItem(key, JSON.stringify(metadata(JSON.parse(localStorage.getItem(key)!)))); }
+      catch { localStorage.removeItem(key); }
+    }
+  } catch { /* storage unavailable */ }
   const root = h("section", { id: "real-vault" }, h("h2", {}, "Open a real vault"));
   const out = h("div", { class: "log", role: "status", "aria-live": "polite" });
   const dashboard = h("div");
@@ -38,7 +44,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   };
   const storageKey = () => `tripwire.vault.${owner().toLowerCase()}`;
   const persist = () => {
-    try { localStorage.setItem(storageKey(), JSON.stringify(backup)); }
+    try { if (backup) localStorage.setItem(storageKey(), JSON.stringify(metadata(backup))); }
     catch { message("Browser storage is unavailable. Keep the downloaded backup safe."); }
   };
   function validate() {
@@ -77,7 +83,8 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
         capDrill: normal.value, period: String(config.period), initialDeposit: deposit.value };
     }
     if (backup.owner.toLowerCase() !== account.toLowerCase()) throw new Error("Connect the backup's owner account.");
-    mldsa87.keygen(hexToBytes(backup.pqSeed));
+    if (!backup.pqSeed) throw new Error("Load your backup file to recover the signing key for this session.");
+    backup.pqKeyHash = keccak256(mldsa87.keygen(hexToBytes(backup.pqSeed)).publicKey);
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
     const a = h("a", { href: url, download: `tripwire-${backup.vault ?? account}.json` }); a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -105,26 +112,42 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     fields.forEach((input) => input.disabled = true);
     await renderDashboard();
   });
-  async function verify(b: Backup, allowUnenrolled: boolean) {
+  async function verify(b: VaultRecord) {
     if (!b.vault) return;
     const [actualOwner, registry, hash] = await Promise.all([read<Hex>(b.vault, "owner"), read<Hex>(b.vault, "registry"), read<Hex>(b.vault, "pqKeyHash")]);
     if (actualOwner.toLowerCase() !== owner().toLowerCase()) throw new Error("Vault owner does not match the connected account.");
     if (registry.toLowerCase() !== addr.registry.toLowerCase()) throw new Error("Vault does not use the canonical registry.");
-    const expected = keccak256(mldsa87.keygen(hexToBytes(b.pqSeed)).publicKey);
-    if (hash.toLowerCase() !== expected.toLowerCase() && !(allowUnenrolled && BigInt(hash) === 0n)) throw new Error("Backup key does not match the vault's pqKeyHash. Refusing to load.");
+    if (b.pqSeed) {
+      const expected = keccak256(mldsa87.keygen(hexToBytes(b.pqSeed)).publicKey);
+      let recorded: Hex | undefined;
+      if (BigInt(hash) === 0n) {
+        const stored = localStorage.getItem(storageKey());
+        if (stored) {
+          const known = parseMetadata(JSON.parse(stored), owner());
+          if (known.vault?.toLowerCase() === b.vault.toLowerCase()) recorded = known.pqKeyHash;
+        }
+      }
+      if ((BigInt(hash) !== 0n && hash.toLowerCase() !== expected.toLowerCase()) ||
+        (BigInt(hash) === 0n && [b.pqKeyHash, recorded].some((key) => key && key.toLowerCase() !== expected.toLowerCase()))) throw new Error("Backup key does not match the vault's recorded pqKeyHash. Refusing to load.");
+      b.pqKeyHash = expected;
+    }
   }
   async function renderDashboard() {
     dashboard.replaceChildren();
     const b = backup;
     if (!b?.vault) return;
-    await verify(b, true);
+    await verify(b);
     const vault = b.vault;
     const [level, cap, left, balance, hash] = await Promise.all([read<number>(vault, "level"), read<bigint>(vault, "currentCap"), read<bigint>(vault, "remainingAllowance"), pub.getBalance({ address: vault }), read<Hex>(vault, "pqKeyHash")]);
-    const kp = mldsa87.keygen(hexToBytes(b.pqSeed));
+    const kp = b.pqSeed ? mldsa87.keygen(hexToBytes(b.pqSeed)) : undefined;
     const card = h("div", { class: "card" }, h("h3", {}, "Your real vault"), link(addrUrl(vault), vault),
       h("p", {}, `Level ${level} · Current cap ${qor(cap)} · Remaining allowance ${qor(left)} · Balance ${qor(balance)}`));
     const action = (label: string, fn: () => Promise<void>) => h("button", { onclick: guard(async () => { await fn(); await renderDashboard(); }) }, label);
     card.append(action("Refresh vault", async () => {}));
+    if (!kp) {
+      card.append(h("p", { class: "note" }, "Read-only status. Load your backup file below to enroll or sign ML-DSA-87 spends. The secret seed is never stored in this browser."));
+      dashboard.replaceChildren(card); return;
+    }
     if (BigInt(hash) === 0n) {
       card.append(h("p", { class: "note" }, `Vault is empty until enrollment. Enroll with an initial deposit of ${b.initialDeposit} QOR. Download the updated backup above first.`),
         action("Enroll + deposit", async () => {
@@ -163,7 +186,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   root.append(h("div", { class: "card" },
     h("p", {}, "On this registry the only rung is a public secp256k1 break: level 0 → 2. At level 2 the ordinary key is frozen and only ML-DSA-87 moves funds."),
     h("div", { class: "row" }, field("Cap per period at level 0 (QOR)", normal), field("Period (days)", days), field("Initial deposit (QOR)", deposit)), risk, error,
-    h("p", { class: "note" }, "The backup contains your secret seed. Anyone holding it can spend all funds. Store it privately offline; this browser also stores it per owner account."),
+    h("p", { class: "note" }, "The backup contains your secret seed. Anyone holding it can spend all funds. Store it privately offline. The seed stays only in memory for this page session, never in browser storage. After reload, load your backup file to enroll or sign ML-DSA-87 spends."),
     download, h("label", { for: saved.id }, saved, "I saved it, losing it means funds above the cap and everything at level 2 are unrecoverable"), create), dashboard, out);
   validate();
   const load = h("input", { type: "file", id: "vault-backup", accept: ".json,application/json" });
@@ -171,13 +194,15 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     const file = load.files?.[0];
     if (!file) return;
     if (file.size > 16384) throw new Error("Backup file is too large.");
-    const candidate = parseBackup(JSON.parse(await file.text()), owner());
+    let json: unknown;
+    try { json = JSON.parse(await file.text()); } catch { throw new Error("Invalid backup JSON file."); }
+    const candidate = parseBackup(json, owner());
     if (!candidate.vault) throw new Error("Use the updated backup containing the vault address.");
-    await verify(candidate, false);
+    await verify(candidate);
     backup = candidate; downloaded = false; saved.checked = false; persist();
     download.textContent = "Download backup with vault address";
     fields.forEach((input) => input.disabled = true);
-    await renderDashboard(); message("Backup owner and enrolled post-quantum key verified.", true);
+    await renderDashboard(); message("Backup owner, registry and post-quantum key verified.", true);
   });
   root.append(h("div", { class: "card" }, h("h3", {}, "Load a vault from a backup file"), field("Backup JSON", load)));
   return { element: root, refresh: async () => {
@@ -186,8 +211,8 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     try {
       const stored = localStorage.getItem(storageKey());
       if (stored) {
-        const candidate = parseBackup(JSON.parse(stored), owner());
-        await verify(candidate, true); backup = candidate;
+        const candidate = parseMetadata(JSON.parse(stored), owner());
+        await verify(candidate); backup = candidate;
         if (candidate.vault) fields.forEach((input) => input.disabled = true);
         else { candidate.capDrill = candidate.capNormal; normal.value = candidate.capNormal; days.value = String(Number(candidate.period) / 86400); deposit.value = candidate.initialDeposit; }
         await renderDashboard();
