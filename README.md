@@ -59,6 +59,9 @@ refused, a cancelled authorisation refused, the drill break tightening a sandbox
 while the post-quantum spend goes through. Deploy transactions are in
 [`deployments/diana.json`](deployments/diana.json).
 
+**[docs/WALLET_RUN.md](docs/WALLET_RUN.md)** lists the same ladder walked by hand in the web app with
+the QoreX wallet: seven transactions, the level-1 over-cap spend refused.
+
 | Network fact | Value |
 |---|---|
 | EVM RPC | `https://evm-testnet.qore.host` |
