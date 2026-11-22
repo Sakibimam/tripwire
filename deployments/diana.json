@@ -3,19 +3,19 @@
   "network": "qorechain-diana",
   "explorer": "https://explore.qore.network",
   "CanaryRegistry": {
-    "address": "0x2cbd007ddaceec564f8964be215fc9d3e518453b",
-    "deployTx": "0x0a006625958878bc6860121f5a65d1722df7e035580ecab8cc990c5ac8283a56"
+    "address": "0xa94220d049ff0b7efb5a54dbd20dbda96cc434b2",
+    "deployTx": "0x1e4e5ae9ff080130200f811e90134dc63527b0c7d0dc151cba58a7fa33a9b13c"
   },
   "TripwireFactory": {
-    "address": "0xd6daebdfa778b414b36b29c66a2e1dc501bfc972",
-    "deployTx": "0xdea3b83da3eeae85d64ec131ba7465597e829a1b01dac50b1f0276b2db825a7e"
+    "address": "0xce72e7c58f9e87013370de38d899d4c6c3faa020",
+    "deployTx": "0xba493c3839c8143c252717d177e96100200dd91cca7841b009c05c32612086d2"
   },
   "TripwireVault": {
-    "address": "0x3a9553c1ad20d4b384a8a4ab889a542b99828188",
-    "deployTx": "0x3278d9c3be9128130fad306f0726e182e35893206de1a86c376611054e655024"
+    "address": "0x377608e18a90aa5b7912432fb4ecec4c3e90c9d0",
+    "deployTx": "0x658b1e7f4fec3fc8781e044080e11f7d1b4545a88dce3abcec08d3dfe331538f"
   },
   "CanaryPausedBridge": {
-    "address": "0xee042dc131d4d911a894e9e865f5640dca32df73",
-    "deployTx": "0xb2cb4d74dad2f2ae261d58a242c643f7cdbe5131f25cb29c2d47bafcac17cdf3"
+    "address": "0xdab79d84d0f756c48a9cd7ba94306c84523c5139",
+    "deployTx": "0xf86bc28905500313da0d03c7ebbb52c8dc2b56f6beb681e0cb696439f3ab4ca2"
   }
 }

@@ -19,6 +19,7 @@ contract TripwireVault {
     address internal constant PQC_VERIFY = 0x0000000000000000000000000000000000000a01;
     uint256 internal constant MLDSA87_PUBKEY_LENGTH = 2592;
     uint256 internal constant MLDSA87_SIGNATURE_LENGTH = 4627;
+    uint256 internal constant REGISTRY_GAS = 50_000;
 
     bytes32 public constant ENROLL_TYPEHASH = keccak256("TripwireEnroll(uint256 chainId,address vault,bytes32 pqKeyHash)");
     bytes32 public constant SPEND_TYPEHASH =
@@ -86,8 +87,16 @@ contract TripwireVault {
     // ----------------------------------------------------------------- views
 
     /// @notice Current alarm level, read live from the registry.
+    /// @dev The registry is an external contract chosen at deployment. If it reverts, runs out
+    /// of its gas allowance or returns anything but one word, the vault assumes the worst
+    /// (level 2): the ordinary key is frozen and the post-quantum path stays open. A registry
+    /// can therefore never block a post-quantum spend.
     function level() public view returns (uint8) {
-        return registry.level();
+        (bool ok, bytes memory ret) =
+            address(registry).staticcall{gas: REGISTRY_GAS}(abi.encodeCall(ITripwire.level, ()));
+        if (!ok || ret.length != 32) return 2;
+        uint256 l = uint256(bytes32(ret));
+        return l > 2 ? 2 : uint8(l);
     }
 
     /// @notice What the owner's ordinary key may spend per period at the current level.

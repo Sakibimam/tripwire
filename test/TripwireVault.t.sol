@@ -29,6 +29,25 @@ contract Rejecter {
     }
 }
 
+contract RevertingRegistry {
+    function level() external pure returns (uint8) {
+        revert("down");
+    }
+}
+
+contract GasBurningRegistry {
+    function level() external pure returns (uint8) {
+        while (true) {}
+        return 0;
+    }
+}
+
+contract OutOfRangeRegistry {
+    function level() external pure returns (uint256) {
+        return 7;
+    }
+}
+
 contract TripwireVaultTest is Base {
     uint256 deadline;
 
@@ -426,5 +445,45 @@ contract TripwireVaultTest is Base {
         TripwireVault v2 = f.createVault(registry, 1 ether, 0.1 ether, 1 hours);
         assertEq(address(v2.registry()), address(registry));
         assertEq(v2.owner(), alice);
+    }
+
+    // ------------------------------------------------- hostile registry
+
+    function _vaultOn(address reg) internal returns (TripwireVault v) {
+        v = new TripwireVault{value: 5 ether}(ITripwire(reg), owner, CAP_NORMAL, CAP_DRILL, PERIOD);
+    }
+
+    /// A registry that reverts, burns gas or answers out of range reads as level 2: the ordinary
+    /// key is frozen and a post-quantum spend still goes through.
+    function test_brokenRegistryFailsClosedAndPqPathStaysOpen() public {
+        address[4] memory regs = [
+            address(new RevertingRegistry()),
+            address(new GasBurningRegistry()),
+            address(new OutOfRangeRegistry()),
+            makeAddr("noCodeRegistry")
+        ];
+        for (uint256 i; i < regs.length; ++i) {
+            TripwireVault v = _vaultOn(regs[i]);
+            assertEq(v.level(), 2);
+            assertEq(v.currentCap(), 0);
+            // armed before the registry went bad
+            vm.store(address(v), bytes32(uint256(1)), keccak256(pqKey));
+            assertEq(v.pqKeyHash(), keccak256(pqKey));
+            vm.prank(owner);
+            vm.expectRevert(abi.encodeWithSelector(TripwireVault.OverCap.selector, 1, 0));
+            v.spend(alice, 1);
+            uint256 before = alice.balance;
+            bytes memory sig = _sig(pqKey, v.spendDigest(alice, 2 ether, 0, deadline));
+            v.spendPQ{gas: 400_000}(alice, 2 ether, deadline, pqKey, sig);
+            assertEq(alice.balance, before + 2 ether);
+        }
+    }
+
+    function test_brokenRegistryRefusesEnrollment() public {
+        TripwireVault v = _vaultOn(address(new RevertingRegistry()));
+        bytes memory possession = _sig(pqKey, v.enrollDigest(keccak256(pqKey)));
+        vm.prank(owner);
+        vm.expectRevert(TripwireVault.OwnerKeyFrozen.selector);
+        v.enroll(pqKey, possession);
     }
 }

@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-11-22T22:44:05.117Z",
+  "generatedAt": "2026-11-22T22:54:16.761Z",
   "account": "0x326d18aA814546447f66fDaDce9013Ca3034aE50",
   "canonical": {
-    "vault": "0x3a9553c1ad20d4b384a8a4ab889a542b99828188",
-    "registry": "0x2cbd007ddaceec564f8964be215fc9d3e518453b"
+    "vault": "0x377608e18a90aa5b7912432fb4ecec4c3e90c9d0",
+    "registry": "0xa94220d049ff0b7efb5a54dbd20dbda96cc434b2"
   },
   "sandbox": {
-    "vault": "0xe789E35B32df6f19b4d6C70C7E7F128f0Ef321D7",
-    "registry": "0x8421758A5076FdCBEddDFE39BDFFC060f413A0f7"
+    "vault": "0x8d7455d873ddd771f46eA2e6D367E61E2260bf2E",
+    "registry": "0x80Fea60B228Bdd7A9d1018dfDA0b8FACE996DC2C"
   },
   "steps": [
     {
@@ -15,74 +15,74 @@
       "what": "Owner enrolls the vault's ML-DSA-87 key (proof of possession checked by pqcVerify)",
       "expect": "success",
       "status": "success",
-      "tx": "0x0f5be27dd441215be2ebd1bfa1fb8bf494ff15612867227ab4e43c696889599a"
+      "tx": "0x594bfad7045f0613d691553c7520f8e166166b3a1df310c7f289e022b7bf74de"
     },
     {
       "part": "A",
       "what": "Owner's ordinary key spends 0.4 QOR, inside the 1 QOR cap",
       "expect": "success",
       "status": "success",
-      "tx": "0x1035d65e6cbf9da5127f69ef2f4bf3e6625cd09cb3db5f355aa54edef49fe69c"
+      "tx": "0xeb2191fa49fb47917466f648e4915991494ba297b25da6000876ed8e2a4a632b"
     },
     {
       "part": "A",
       "what": "Owner's ordinary key tries 0.7 QOR more, above what is left of the cap",
       "expect": "refused",
       "status": "refused",
-      "tx": "0x2d9ad51334ae86d070dca0ba093ffa4c75f2f7ebf5ebbbdb103e65d5e49cd0b7",
-      "reason": "OverCap(700000000000000000, 600000000000000000)"
+      "reason": "OverCap(700000000000000000, 600000000000000000)",
+      "tx": "0x774293d6f276ca44e48e95a45768da5c070370c52490f28cb40425f5df9b4e4c"
     },
     {
       "part": "A",
       "what": "2 QOR, twice the cap, released with an ML-DSA-87 signature (pqcVerify)",
       "expect": "success",
       "status": "success",
-      "tx": "0x391ec9c56ad82e3a0ac4c095aae2a4ad36e6589cb02f421e0ac78b7a5c09166d"
+      "tx": "0x5b75d8487d17297f466904720a08d2ccb565a645772aed4fb224a8eddab00115"
     },
     {
       "part": "A",
       "what": "Replay of that same post-quantum signature",
       "expect": "refused",
       "status": "refused",
-      "tx": "0x7749f2149bcb3c9002c709e6f6f586a36f288e24313ab9ec063213e9f12aad5a",
-      "reason": "BadPqSignature"
+      "reason": "BadPqSignature",
+      "tx": "0x42d461bc007dee575ef65734d00e3650d26c0352662e58ed90c9b8ee2806c6e3"
     },
     {
       "part": "A",
       "what": "Attacker signs a 2 QOR spend with their own ML-DSA-87 key",
       "expect": "refused",
       "status": "refused",
-      "tx": "0xfee9a96b214f71bd224fc087824a0f791dce02e0e64504375d95a2f83a2e4f5d",
-      "reason": "WrongPqKey"
+      "reason": "WrongPqKey",
+      "tx": "0x422d0304bdd91746a77dd2938491bf26982a6a7c1a7a02fb48452b0d88e046a3"
     },
     {
       "part": "A",
       "what": "Attacker presents the enrolled public key with a signature they made themselves",
       "expect": "refused",
       "status": "refused",
-      "tx": "0x5ccb2e7f0fc58a2375251a189a4fe6ec9eddfaa01a6b6dabbb4b6f8add8a10d2",
-      "reason": "BadPqSignature"
+      "reason": "BadPqSignature",
+      "tx": "0x982923aa8d3ae58510b079606703d1f9ad88e0e5cd4377083f0ef0cbabdf235a"
     },
     {
       "part": "B",
       "what": "Create a sandbox: private registry + vault (cap 1 QOR, 0.1 QOR after the drill)",
       "expect": "success",
       "status": "success",
-      "tx": "0xaec28512afa2e40acebad21bc4f1dd59f665261b9d7feff6fb2fa20cf5a18bde"
+      "tx": "0xffeb8f829acb41103d68942c6303a755fb11056e60e88b4f67e95d184c01f7c1"
     },
     {
       "part": "B",
       "what": "Enroll the ML-DSA-87 key in the sandbox vault",
       "expect": "success",
       "status": "success",
-      "tx": "0xec62c05772990f515f0b435feaa9290f2df27db9563b44fbf22fd9febcfb1efb"
+      "tx": "0x46d59d97f3b2604ba4607f79f8a2cd9136f9905ca145ebe5d2f148faa6af76c3"
     },
     {
       "part": "B",
       "what": "Level 0: ordinary key spends 0.05 QOR",
       "expect": "success",
       "status": "success",
-      "tx": "0x46fe794e1358e46dcdbf0cae106699ee91030901b6bbd09c71f331e5d29ceb0b"
+      "tx": "0xdbe819aefcd06120229c2863f3130dac0637d3a0e90ef6366dcd5b5a54e2bb28"
     },
     {
       "part": "B",
@@ -90,14 +90,14 @@
       "expect": "refused",
       "status": "refused",
       "reason": "InvalidProof",
-      "tx": "0xf2cf8e81c91dc9bb610d2f1faa24c7e6e0d1fb43885dc26dcee81a3f2ce981fe"
+      "tx": "0xc1f55a5e46a820fc135a930c12b27c0ed913abca5165210f47b432e7d6088fe0"
     },
     {
       "part": "B",
       "what": "The drill curve is broken: its private key is revealed (level 0 -> 1)",
       "expect": "success",
       "status": "success",
-      "tx": "0xccb69cef7054fda0231160700d8a371592728bc26f4f202c91e82a1d6a7c52f0"
+      "tx": "0xd4fe987ab51d6546ad01b5b9745bda856e2bd42950dae9a0a8222921fa1b9da4"
     },
     {
       "part": "B",
@@ -105,14 +105,14 @@
       "expect": "refused",
       "status": "refused",
       "reason": "OverCap(500000000000000000, 50000000000000000)",
-      "tx": "0x9fffb93d4db0054de4ecf77cfcf39429a7e10fedb2e3c4747d7eb2a6926f69f8"
+      "tx": "0x58f470f1a930beb6823d3856a87f2ef63bbc8a1a2a6538724babbca345353edd"
     },
     {
       "part": "B",
       "what": "Level 1: ordinary key spends 0.05 QOR, inside the tightened cap",
       "expect": "success",
       "status": "success",
-      "tx": "0xf20e1327b2623695c5ee1f84bbbd4829b29556d2576c6928c63644730aeafe6e"
+      "tx": "0x0f9aca11b28e3c0c0a7b1421b3dc02bc94216c06bd286d0e6dfd8d1d71cf4f3a"
     },
     {
       "part": "B",
@@ -120,14 +120,14 @@
       "expect": "refused",
       "status": "refused",
       "reason": "InvalidProof",
-      "tx": "0x9dc8d76b5dc0c762b34152063afb161c58682dd8243e28a08cc3c644fb6896d3"
+      "tx": "0x3aa350507b08ab8145e7466dc42ae625618cebb945d646fd876b43ce9fb2fc87"
     },
     {
       "part": "B",
       "what": "The secp256k1 canary key signs: secp256k1 is publicly broken (level 1 -> 2)",
       "expect": "success",
       "status": "success",
-      "tx": "0x4232d5f14d061cd64424b067f83f4409edea9db9c333ec5f65843c7358323f8c"
+      "tx": "0x31e97e9a823266bf365d075b74f8347ebbeb8b6703b932f7374aed102892c1ca"
     },
     {
       "part": "B",
@@ -135,14 +135,14 @@
       "expect": "refused",
       "status": "refused",
       "reason": "OverCap(1000000000000000, 0)",
-      "tx": "0x2dcda4f7cb3563ca512c3a87cc63d0301f4e44481a7853d07f4745c89a172907"
+      "tx": "0x743aff0fedcf58bc898badbe8f020b5dc6fe93e5bcf4a973c66b81cc65be017f"
     },
     {
       "part": "B",
       "what": "Level 2: 1.5 QOR released with an ML-DSA-87 signature (pqcVerify)",
       "expect": "success",
       "status": "success",
-      "tx": "0x7025a4e08c616a5d5bf1b60e6a961c3bd1d8211911f290aa4a417bc08efc1f19"
+      "tx": "0x7ddf23e6a03c48876fae2e21c24778c9edc653d185aeea915842e74b391a33f3"
     }
   ]
 }
