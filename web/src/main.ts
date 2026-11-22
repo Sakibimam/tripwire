@@ -304,13 +304,28 @@ function proofTable(part: string) {
       h("td", {}, s.nativeTx ? link(txUrl(s.nativeTx), "Open receipt") : "", h("div", { class: "note mono", title: s.tx }, short(s.tx))))))));
 }
 
+// ---------------------------------------------------------------- buyer loss bound
+function worstCase() {
+  const quiet = h("p", {}, "If someone forges the ordinary key and stays quiet: at most 2 × capNormal in any one period, then one cap per period until you move the rest with ML-DSA-87. Live cap and period unavailable; reading Diana…");
+  void Promise.all([read<bigint>(addr.vault, "capNormal"), read<bigint>(addr.vault, "period")]).then(([cap, period]) => {
+    const duration = `${Number(period) / 3600} hours`;
+    quiet.textContent = `If someone forges the ordinary key and stays quiet: at most ${qor(2n * cap)} in any ${duration} (2 × cap), then ${qor(cap)} per ${duration}, until you move the rest with ML-DSA-87. Windows start on a spend, not at midnight.`;
+  }).catch(() => { quiet.textContent = "Diana RPC unavailable. A quiet forged ordinary key can take at most 2 × capNormal in any one period, then one cap per period until you move the rest with ML-DSA-87. Read capNormal() and period() from the live vault for its numbers."; });
+  return h("section", {}, h("h2", {}, "Worst case, in numbers"), h("div", { class: "card" }, quiet,
+    h("p", { class: "note" }, "Tripwire does not detect or alert on a quiet break. ", link(`${REPO}/blob/main/test/BoundedLoss.t.sol`, "Foundry proof of the rolling-period bound")),
+    h("p", {}, "After a break is proven on chain (level 2): 0 from the ordinary key."),
+    h("p", {}, "Owner, post-quantum key and caps: the attacker can change none of them at any level. Owner and key changes need ML-DSA-87; caps and period are immutable."),
+    h("p", {}, "Anything above the cap: only an ML-DSA-87 signature.")));
+}
+
 // ---------------------------------------------------------------- page
 document.getElementById("app")!.append(
   h("header", { class: "top" }, h("div", { class: "brand" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"), walletBtn),
   h("main", {},
     h("div", { class: "hero" },
-      h("h1", {}, "A treasury that tightens the moment a curve breaks."),
-      h("p", { class: "lede" }, "Tripwire is a vault on QoreChain that watches two public keys nobody holds. When someone proves they broke one, the ordinary key's spending cap tightens on its own, and only an ML-DSA-87 signature, checked by QoreChain's native pqcVerify, still moves funds.")),
+      h("h1", {}, "A broken hot key costs your treasury its daily cap, not the treasury."),
+      h("p", { class: "lede" }, "For the treasury lead of a DAO or protocol holding funds on QoreChain. Your ordinary (secp256k1) key keeps paying day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs your ML-DSA-87 key, checked by QoreChain's own pqcVerify precompile. The moment anyone proves on chain that secp256k1 is broken, the ordinary key drops to zero.")),
+    worstCase(),
     h("section", {}, h("h2", {}, "Try it, no wallet needed"),
       h("p", { class: "sub" }, "Each button asks the deployed contracts on Diana what they would do. Nothing is sent and nothing is mocked: the answers are the contracts' own."),
       h("div", { class: "grid" }, tryClassical(), tryForge(), tryDrill())),
