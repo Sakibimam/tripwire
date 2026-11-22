@@ -1,20 +1,22 @@
 # Tripwire
 
-**A forged hot key takes at most twice its daily cap in any 24 hours, never the treasury.** For the treasury lead
-of a DAO or protocol holding funds on QoreChain: your ordinary (secp256k1) key keeps paying
+**Limit what a compromised treasury key can spend.** For the treasury lead of a DAO or protocol holding funds on QoreChain: your ordinary (secp256k1) key keeps paying
 day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs
-your ML-DSA-87 key, checked by QoreChain's own `pqcVerify` precompile. The moment anyone proves
-on chain that secp256k1 is broken, the ordinary key drops to zero.
+your ML-DSA-87 key, checked by QoreChain's own `pqcVerify` precompile. Once a public proof that
+secp256k1 is broken is accepted on chain, the ordinary key drops to zero.
 
 ## Worst case, in numbers
 
-The live vault has a **1 QOR cap and a 1-day period**. Windows start on the first spend after
+In general: a compromise that stays quiet can take at most 2 × cap in one period, then 1 cap per
+period, until you move the rest with ML-DSA-87. A balance inside the cap can be lost entirely, and a
+larger one drains over successive periods if nobody acts. The numbers below are for the live vault's
+configuration, a **1 QOR cap and a 1-day period**. Windows start on the first spend after
 expiry, not at midnight. [Foundry rolling-period bound test](test/BoundedLoss.t.sol).
 
-| Scenario | Maximum ordinary-key loss / authority |
+| Scenario (live vault: 1 QOR cap, 1-day period) | Maximum ordinary-key loss / authority |
 |---|---|
-| Forged ordinary key, attacker stays quiet | **2 QOR in any 24 hours**, then 1 QOR per day until you move the rest with ML-DSA-87; over n periods, at most (n+1) QOR |
-| Break proven on chain, level 2 | **0 QOR** from the ordinary key |
+| Ordinary key compromised, no break proof accepted (quiet) | **2 QOR in any 24 hours**, then 1 QOR per day until you move the rest with ML-DSA-87; over n periods, at most (n+1) QOR |
+| Public break proof accepted on chain (level 2) | **0 QOR** from the ordinary key |
 | Owner, post-quantum key and caps | Attacker can change none at any level: owner/key changes need ML-DSA-87; caps and period are immutable |
 | Anything above the cap | Only an ML-DSA-87 signature |
 
