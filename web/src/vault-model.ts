@@ -12,9 +12,8 @@ export function amount(text: string): bigint {
   if (value <= 0n || value > MAX) throw new Error("QOR amounts must be positive and fit uint256.");
   return value;
 }
-export function configuration(normal: string, drill: string, days: string, deposit: string) {
-  const capNormal = amount(normal), capDrill = amount(drill), initialDeposit = amount(deposit);
-  if (capDrill > capNormal) throw new Error("Level 1 cap must not exceed the level 0 cap.");
+export function configuration(normal: string, days: string, deposit: string) {
+  const capNormal = amount(normal), capDrill = capNormal, initialDeposit = amount(deposit);
   if (!/^\d+(\.\d+)?$/.test(days)) throw new Error("Period must be a positive number of days.");
   const seconds = Number(days) * 86400;
   if (!Number.isSafeInteger(seconds) || seconds <= 0) throw new Error("Period must be positive and resolve to whole seconds.");

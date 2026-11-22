@@ -22,14 +22,13 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   const out = h("div", { class: "log", role: "status", "aria-live": "polite" });
   const dashboard = h("div");
   const normal = h("input", { id: "vault-normal", value: "1", inputmode: "decimal" });
-  const drill = h("input", { id: "vault-drill", value: "0.1", inputmode: "decimal" });
   const days = h("input", { id: "vault-days", value: "1", inputmode: "decimal" });
   const deposit = h("input", { id: "vault-deposit", value: "1", inputmode: "decimal" });
   const saved = h("input", { type: "checkbox", id: "vault-saved" });
   const error = h("div", { class: "result no", role: "status" });
   const create = h("button", { disabled: true }, "Create vault");
   const download = h("button", {}, "Download key backup JSON");
-  const fields = [normal, drill, days, deposit];
+  const fields = [normal, days, deposit];
   const message = (text: string, ok = false) => out.replaceChildren(h("div", { class: `result ${ok ? "ok" : "no"}` }, text));
   const owner = () => {
     const a = getWallet().account;
@@ -42,7 +41,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     catch { message("Browser storage is unavailable. Keep the downloaded backup safe."); }
   };
   function validate() {
-    try { configuration(normal.value, drill.value, days.value, deposit.value); error.textContent = ""; }
+    try { configuration(normal.value, days.value, deposit.value); error.textContent = ""; }
     catch (e) { error.textContent = reason(e); }
     create.disabled = running || !!error.textContent || !backup || !!backup.vault || !downloaded || !saved.checked || backup.owner.toLowerCase() !== getWallet().account?.toLowerCase();
   }
@@ -69,10 +68,10 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   download.onclick = guard(async () => {
     const account = owner();
     if (!backup) {
-      const config = configuration(normal.value, drill.value, days.value, deposit.value);
+      const config = configuration(normal.value, days.value, deposit.value);
       backup = { chainId: diana.id, owner: account, registry: addr.registry,
         pqSeed: toHex(crypto.getRandomValues(new Uint8Array(32))), capNormal: normal.value,
-        capDrill: drill.value, period: String(config.period), initialDeposit: deposit.value };
+        capDrill: normal.value, period: String(config.period), initialDeposit: deposit.value };
     }
     if (backup.owner.toLowerCase() !== account.toLowerCase()) throw new Error("Connect the backup's owner account.");
     mldsa87.keygen(hexToBytes(backup.pqSeed));
@@ -89,7 +88,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     const b = backup;
     if (b.vault) throw new Error("This backup already has a vault.");
     const receipt = await act("Create vault", addr.factory, encodeFunctionData({ abi: factoryAbi, functionName: "createVault",
-      args: [addr.registry, amount(b.capNormal), amount(b.capDrill), BigInt(b.period)] }), undefined, 4_000_000n);
+      args: [addr.registry, amount(b.capNormal), amount(b.capNormal), BigInt(b.period)] }), undefined, 4_000_000n);
     for (const log of receipt.logs) {
       if (log.address.toLowerCase() !== addr.factory.toLowerCase()) continue;
       try {
@@ -159,8 +158,8 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   };
   const field = (label: string, input: HTMLInputElement) => h("div", {}, h("label", { for: input.id }, label), input);
   root.append(h("div", { class: "card" },
-    h("p", {}, "Uses the canonical Diana registry, not a sandbox. Level 2 freezes the ordinary key; only ML-DSA-87 moves funds. The canonical registry has no drill rung."),
-    h("div", { class: "row" }, field("Cap per period at level 0 (QOR)", normal), field("Cap after the drill break / level 1 (QOR)", drill), field("Period (days)", days), field("Initial deposit (QOR)", deposit)), error,
+    h("p", {}, "On this registry the only rung is a public secp256k1 break: level 0 → 2. At level 2 the ordinary key is frozen and only ML-DSA-87 moves funds."),
+    h("div", { class: "row" }, field("Cap per period at level 0 (QOR)", normal), field("Period (days)", days), field("Initial deposit (QOR)", deposit)), error,
     h("p", { class: "note" }, "The backup contains your secret seed. Anyone holding it can spend all funds. Store it privately offline; this browser also stores it per owner account."),
     download, h("label", { for: saved.id }, saved, "I saved it, losing it means funds above the cap and everything at level 2 are unrecoverable"), create), dashboard, out);
   validate();
@@ -187,7 +186,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
         const candidate = parseBackup(JSON.parse(stored), owner());
         await verify(candidate, true); backup = candidate;
         if (candidate.vault) fields.forEach((input) => input.disabled = true);
-        else { normal.value = candidate.capNormal; drill.value = candidate.capDrill; days.value = String(Number(candidate.period) / 86400); deposit.value = candidate.initialDeposit; }
+        else { candidate.capDrill = candidate.capNormal; normal.value = candidate.capNormal; days.value = String(Number(candidate.period) / 86400); deposit.value = candidate.initialDeposit; }
         await renderDashboard();
       }
     } catch (e) { message(reason(e)); }
