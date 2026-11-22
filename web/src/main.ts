@@ -257,7 +257,7 @@ async function renderSandbox() {
 
   sandboxBox.replaceChildren(
     s ? h("div", {}, ladder(level), h("p", { class: "note" }, "Your sandbox vault ", link(addrUrl(s.vault), short(s.vault)), ` holds ${qor(bal)}; the ordinary key may still spend ${qor(left)}. `,
-      h("a", { href: "#", onclick: (e: Event) => { e.preventDefault(); sandbox = undefined; localStorage.removeItem("tripwire.sandbox"); renderSandbox(); } }, "Start over"))) : "",
+      h("a", { href: "#", onclick: (e: Event) => { e.preventDefault(); if (bal > 0n && !confirm(`This sandbox vault still holds ${qor(bal)}. Starting over forgets its keys, so that test QOR cannot be withdrawn afterwards. Start over anyway?`)) return; sandbox = undefined; localStorage.removeItem("tripwire.sandbox"); renderSandbox(); } }, "Start over"))) : "",
     h("div", { class: "steps" },
       step("1. Create a sandbox", "Deploys a rehearsal registry and an empty vault you own. Cap 0.5 QOR, 0.05 QOR after the drill.", "Create", !s, !!s, async () => {
         const canaryKey = generatePrivateKey(), pqSeed = toHex(crypto.getRandomValues(new Uint8Array(32)));
