@@ -371,7 +371,7 @@ document.getElementById("app")!.append(
   h("header", { class: "top" }, h("div", { class: "brand" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"), walletBtn),
   h("main", {},
     h("div", { class: "hero" },
-      h("h1", {}, "A broken hot key costs your treasury its daily cap, not the treasury."),
+      h("h1", {}, "A forged hot key takes at most twice its daily cap in any 24 hours, never the treasury."),
       h("p", { class: "lede" }, "For the treasury lead of a DAO or protocol holding funds on QoreChain. Your ordinary (secp256k1) key keeps paying day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs your ML-DSA-87 key, checked by QoreChain's own pqcVerify precompile. The moment anyone proves on chain that secp256k1 is broken, the ordinary key drops to zero.")),
     worstCase(),
     keyReceipts(),

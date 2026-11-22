@@ -1,6 +1,6 @@
 # Tripwire
 
-**A broken hot key costs your treasury its daily cap, not the treasury.** For the treasury lead
+**A forged hot key takes at most twice its daily cap in any 24 hours, never the treasury.** For the treasury lead
 of a DAO or protocol holding funds on QoreChain: your ordinary (secp256k1) key keeps paying
 day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs
 your ML-DSA-87 key, checked by QoreChain's own `pqcVerify` precompile. The moment anyone proves
