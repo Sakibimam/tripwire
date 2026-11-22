@@ -73,7 +73,7 @@ Needs [Foundry](https://getfoundry.sh), Node 20+ and pnpm.
 
 ```sh
 git clone --recurse-submodules https://github.com/Sakibimam/tripwire && cd tripwire
-forge test                       # 56 tests: unit, fuzz, invariants
+forge test                       # 62 tests: unit, fuzz, invariants
 
 cd web && npm install && npm run dev    # the web app, reading the live contracts
 ```
