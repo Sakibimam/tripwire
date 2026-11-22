@@ -33,7 +33,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   const saved = h("input", { type: "checkbox", id: "vault-saved", style: "width:auto;display:inline-block;margin-right:0.5em;vertical-align:middle" });
   const error = h("div", { class: "result no", role: "status" });
   const risk = h("p", { class: "note", id: "vault-exposure", "aria-live": "polite" });
-  const create = h("button", { disabled: true }, "Create vault");
+  const create = h("button", { disabled: true }, "Create testnet vault");
   const download = h("button", {}, "Download key backup JSON");
   const fields = [normal, days, deposit];
   const message = (text: string, ok = false) => out.replaceChildren(h("div", { class: `result ${ok ? "ok" : "no"}` }, text));
@@ -152,7 +152,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
       card.append(h("p", { class: "note" }, `Vault is empty until enrollment. Enroll with an initial deposit of ${b.initialDeposit} QOR. Download the updated backup above first.`),
         action("Enroll + deposit", async () => {
           if (!downloaded || !saved.checked) throw new Error("Download the backup with the vault address and acknowledge it first.");
-          await act("Enroll + deposit", vault, encodeFunctionData({ abi, functionName: "enroll", args: [toHex(kp.publicKey), toHex(mldsa87.sign(kp.secretKey, hexToBytes(digests.enroll(vault, keccak256(kp.publicKey)))))] }), amount(b.initialDeposit));
+          await act("Enroll + deposit", vault, encodeFunctionData({ abi, functionName: "enroll", args: [toHex(kp.publicKey), toHex(mldsa87.sign(kp.secretKey, hexToBytes(digests.enroll(vault, keccak256(kp.publicKey)))))] }), amount(b.initialDeposit, true));
         }));
     } else {
       for (const pq of [false, true]) {
@@ -184,8 +184,9 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   };
   const field = (label: string, input: HTMLInputElement) => h("div", {}, h("label", { for: input.id }, label), input);
   root.append(h("div", { class: "card" },
+    h("div", { class: "result no" }, h("b", {}, "Diana testnet only. Test QOR, unaudited contracts — do not use with real funds.")),
     h("p", {}, "On this registry the only rung is a public secp256k1 break: level 0 → 2. At level 2 the ordinary key is frozen and only ML-DSA-87 moves funds."),
-    h("div", { class: "row" }, field("Cap per period at level 0 (QOR)", normal), field("Period (days)", days), field("Initial deposit (QOR)", deposit)), risk, error,
+    h("div", { class: "row" }, field("Cap per period at level 0 (QOR)", normal), field("Period (days)", days), field("Initial deposit (QOR; 0 is fine; you can deposit later)", deposit)), risk, error,
     h("p", { class: "note" }, "The backup contains your secret seed. Anyone holding it can spend all funds. Store it privately offline. The seed stays only in memory for this page session, never in browser storage. After reload, load your backup file to enroll or sign ML-DSA-87 spends."),
     download, h("label", { for: saved.id }, saved, "I saved it, losing it means funds above the cap and everything at level 2 are unrecoverable"), create), dashboard, out);
   validate();

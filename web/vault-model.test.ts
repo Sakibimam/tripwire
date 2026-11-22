@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { amount, configuration, exposure, parseBackup } from "./src/vault-model";
+import { amount, configuration, exposure, metadata, parseBackup, parseMetadata } from "./src/vault-model";
 import { addr } from "./src/chain";
 
 const owner = "0x1111111111111111111111111111111111111111";
@@ -26,4 +26,19 @@ test("exposure uses exact cap arithmetic and the entered period", () => {
   assert.match(exposure("0.000000000000000001", "1"), /0.000000000000000002 QOR/);
   assert.throws(() => exposure("", "1"));
   assert.throws(() => exposure("1", "0"));
+});
+test("zero initial deposit is accepted but caps and additional deposits stay positive", () => {
+  assert.equal(configuration("1", "1", "0").initialDeposit, 0n);
+  assert.equal(parseBackup({ ...backup, initialDeposit: "0" }, owner).initialDeposit, "0");
+  assert.throws(() => configuration("0", "1", "0"));
+  assert.throws(() => amount("0"));
+  for (const value of ["", "-1", "NaN"]) assert.throws(() => amount(value, true));
+});
+test("public metadata never retains a seed or unknown secret fields", () => {
+  const parsed = parseBackup(backup, owner);
+  const publicData = metadata({ ...parsed, secretKey: "private" } as typeof parsed);
+  assert.equal("pqSeed" in publicData, false);
+  assert.equal("secretKey" in publicData, false);
+  assert.equal("pqSeed" in parseMetadata(backup, owner), false);
+  assert.equal(parseMetadata(publicData, owner).owner, owner);
 });

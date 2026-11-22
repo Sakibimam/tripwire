@@ -11,14 +11,14 @@ export function metadata(b: VaultRecord): Omit<VaultRecord, "pqSeed"> {
     capNormal: b.capNormal, capDrill: b.capDrill, period: b.period, initialDeposit: b.initialDeposit };
 }
 const MAX = (1n << 256n) - 1n;
-export function amount(text: string): bigint {
-  if (!/^\d+(\.\d{1,18})?$/.test(text)) throw new Error("Enter a positive QOR amount with at most 18 decimal places.");
+export function amount(text: string, allowZero = false): bigint {
+  if (!/^\d+(\.\d{1,18})?$/.test(text)) throw new Error(allowZero ? "Enter a non-negative QOR deposit with at most 18 decimal places." : "Enter a positive QOR amount with at most 18 decimal places.");
   const value = parseEther(text);
-  if (value <= 0n || value > MAX) throw new Error("QOR amounts must be positive and fit uint256.");
+  if (value < 0n || (!allowZero && value === 0n) || value > MAX) throw new Error(allowZero ? "Initial deposit must be non-negative and fit uint256." : "QOR amounts must be positive and fit uint256.");
   return value;
 }
 export function configuration(normal: string, days: string, deposit: string) {
-  const capNormal = amount(normal), capDrill = capNormal, initialDeposit = amount(deposit);
+  const capNormal = amount(normal), capDrill = capNormal, initialDeposit = amount(deposit, true);
   if (!/^\d+(\.\d+)?$/.test(days)) throw new Error("Period must be a positive number of days.");
   const seconds = Number(days) * 86400;
   if (!Number.isSafeInteger(seconds) || seconds <= 0) throw new Error("Period must be positive and resolve to whole seconds.");
@@ -35,7 +35,7 @@ export function parseMetadata(value: unknown, owner: Hex): VaultRecord {
   if (typeof b.owner !== "string" || !isAddress(b.owner) || b.owner.toLowerCase() !== owner.toLowerCase()) throw new Error("Backup owner does not match the connected account.");
   if (b.vault !== undefined && !isAddress(b.vault)) throw new Error("Invalid vault address.");
   if (b.pqKeyHash !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(b.pqKeyHash)) throw new Error("Invalid recorded post-quantum key hash.");
-  amount(b.capNormal); amount(b.capDrill); amount(b.initialDeposit);
+  amount(b.capNormal); amount(b.capDrill); amount(b.initialDeposit, true);
   if (amount(b.capDrill) > amount(b.capNormal) || !/^\d+$/.test(b.period) || BigInt(b.period) <= 0n || BigInt(b.period) > MAX) throw new Error("Invalid backup caps or period.");
   return metadata(b);
 }
