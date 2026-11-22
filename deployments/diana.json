@@ -3,19 +3,23 @@
   "network": "qorechain-diana",
   "explorer": "https://explore.qore.network",
   "CanaryRegistry": {
-    "address": "0xa94220d049ff0b7efb5a54dbd20dbda96cc434b2",
-    "deployTx": "0x1e4e5ae9ff080130200f811e90134dc63527b0c7d0dc151cba58a7fa33a9b13c"
+    "address": "0xb447bc409490abc64cbac98821848640dbb334fa",
+    "deployTx": "0xaff9eb8d9aa33fe2f94c888afff4b1ab7aa6dde6990feb80fcf5cbbdeb418a2f",
+    "nativeTx": "7DDDA151C8AC2EA849971A077C70948746EF00E4F79FDBAF86E71AE18597CB0E"
   },
   "TripwireFactory": {
-    "address": "0xce72e7c58f9e87013370de38d899d4c6c3faa020",
-    "deployTx": "0xba493c3839c8143c252717d177e96100200dd91cca7841b009c05c32612086d2"
+    "address": "0xa7bbf73c25f02374978b1f2299cd52a6d69e7770",
+    "deployTx": "0x60807a0ca27d13e4cfcb267a716b01b59a9287c1a47a42cb632256c448d600d8",
+    "nativeTx": "234A1FCD035DA99DD0AE0BEB015D7262592CFC0FBB91D01CF206BB4A2B376E13"
   },
   "TripwireVault": {
-    "address": "0x377608e18a90aa5b7912432fb4ecec4c3e90c9d0",
-    "deployTx": "0x658b1e7f4fec3fc8781e044080e11f7d1b4545a88dce3abcec08d3dfe331538f"
+    "address": "0x336877c1ef790478e4fa30a1a2bae4233d06bc6d",
+    "deployTx": "0xa5bf4a91c88b52293492e11c287cb915ae9c6dbb97ff662d281352354a3027e4",
+    "nativeTx": "24A50A8B916E2EAD0A4F8FD64B79FCC84DE709400457C9C54CC5F48A3EB1005F"
   },
   "CanaryPausedBridge": {
-    "address": "0xdab79d84d0f756c48a9cd7ba94306c84523c5139",
-    "deployTx": "0xf86bc28905500313da0d03c7ebbb52c8dc2b56f6beb681e0cb696439f3ab4ca2"
+    "address": "0x7a95a9c3c14675d9026fb6705abfd5e4e1ffcaf1",
+    "deployTx": "0x40da5c2530f1343b191f314cc828eca14a66cb43cb3a97744e0d8ead981e0c57",
+    "nativeTx": "C1AA48C2206ED0C73227E9A05005D8ED1F0E007B0E6407624361C4A02A8A7953"
   }
 }

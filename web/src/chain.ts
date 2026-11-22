@@ -20,8 +20,16 @@ export const addr = {
   vault: deployment.TripwireVault.address as Hex,
   bridge: deployment.CanaryPausedBridge.address as Hex,
 };
-export const proofSteps = proof.steps as { part: string; what: string; status: string; reason?: string; tx: string }[];
-export const txUrl = (h: string) => `${deployment.explorer}/tx/${h}`;
+export const proofSteps = proof.steps as { part: string; what: string; status: string; reason?: string; tx: string; nativeTx?: string }[];
+// The explorer indexes a transaction by its native (Cosmos) hash, not its EVM hash.
+export const txUrl = (nativeHash: string) => `${deployment.explorer}/tx/${nativeHash}`;
+export async function nativeHash(evmHash: string): Promise<string | null> {
+  try {
+    const q = encodeURIComponent(`"ethereum_tx.ethereumTxHash='${evmHash}'"`);
+    const r = await (await fetch(`https://rpc-testnet.qore.host/tx_search?query=${q}`)).json();
+    return r.result?.txs?.[0]?.hash ?? null;
+  } catch { return null; }
+}
 export const addrUrl = (a: string) => `${deployment.explorer}/address/${a}`;
 export const qor = (wei: bigint) => `${Number(formatEther(wei)).toLocaleString("en", { maximumFractionDigits: 4 })} QOR`;
 

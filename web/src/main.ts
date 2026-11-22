@@ -4,7 +4,7 @@ import {
   type EIP1193Provider, type Hex,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount, sign } from "viem/accounts";
-import { abi, addr, addrUrl, diana, digests, proofSteps, pub, qor, reason, txUrl } from "./chain";
+import { abi, addr, addrUrl, diana, digests, nativeHash, proofSteps, pub, qor, reason, txUrl } from "./chain";
 import { breakDrill } from "./drill";
 
 // ---------------------------------------------------------------- tiny DOM helpers
@@ -29,12 +29,19 @@ const REPO = "https://github.com/Sakibimam/tripwire";
 
 function result(kind: "ok" | "no" | "info", ...kids: Child[]) { return h("div", { class: `result ${kind}` }, ...kids); }
 const liveBox = () => h("div", { role: "status", "aria-live": "polite" });
+/// One card, several buttons: only the latest click may write, and each answer names its button.
+function latest(out: HTMLElement) {
+  let turn = 0;
+  return () => { const mine = ++turn; return (el: HTMLElement) => { if (mine === turn) setResult(out, el); }; };
+}
 function setResult(box: HTMLElement, el: HTMLElement) { box.replaceChildren(el); }
-async function busy(btn: HTMLButtonElement, f: () => Promise<void>) {
+async function busy(btn: HTMLButtonElement, f: () => Promise<void>, out?: HTMLElement) {
   // aria-disabled, not disabled: a disabled button drops keyboard focus to the page body.
   if (btn.getAttribute("aria-disabled") === "true") return;
   btn.setAttribute("aria-disabled", "true");
-  try { await f(); } finally { btn.removeAttribute("aria-disabled"); }
+  try { await f(); }
+  catch (e) { if (out) setResult(out, result("no", h("b", {}, "Could not finish. "), `${reason(e)}. Nothing was sent; try again.`)); else throw e; }
+  finally { btn.removeAttribute("aria-disabled"); }
 }
 
 // ---------------------------------------------------------------- live status
@@ -82,19 +89,22 @@ async function simulate(to: Hex, from: Hex, data: Hex): Promise<string | null> {
 function tryClassical() {
   const amount = h("input", { id: "sim-amount", value: "0.5", inputmode: "decimal" });
   const out = liveBox();
+  const claim = latest(out);
   const run = async (as: "owner" | "stranger", btn: HTMLButtonElement) => busy(btn, async () => {
+    const show = claim();
+    const who = h("b", {}, as === "owner" ? "As the owner: " : "As a stranger: ");
     out.replaceChildren();
     const text = amount.value.trim();
     if (!/^\d{1,12}(\.\d{1,18})?$/.test(text) || parseEther(text) === 0n) {
-      return setResult(out, result("no", "Enter a positive amount in QOR, like 0.5."));
+      return show(result("no", "Enter a positive amount in QOR, like 0.5."));
     }
     const wei = parseEther(text);
     const from = as === "owner" ? vaultOwner ?? (await read<Hex>(addr.vault, "owner")) : DEAD;
     const why = await simulate(addr.vault, from, encodeFunctionData({ abi, functionName: "spend", args: [DEAD, wei] }));
-    setResult(out, why ? result("no", h("b", {}, "Refused. "), why) : result("ok", h("b", {}, "Would be accepted. "), `${qor(wei)} is inside what the ordinary key may spend right now.`));
-  });
+    show(why ? result("no", who, "refused. ", why) : result("ok", who, `would be accepted. ${qor(wei)} is inside what the ordinary key may spend right now. This was only a question to the vault: nothing was sent or spent.`));
+  }, out);
   return h("div", { class: "card" }, h("h3", {}, "Spend with the ordinary key"),
-    h("p", {}, "Ask the live vault whether its owner's ordinary (secp256k1) key could spend this much right now."),
+    h("p", {}, "Ask the live vault whether its owner's ordinary (secp256k1) key could spend this much right now. A read-only question: nothing is spent."),
     h("div", { class: "row" }, h("div", {}, h("label", { for: "sim-amount" }, "Amount (QOR)"), amount),
       h("button", { onclick: (e: Event) => run("owner", e.currentTarget as HTMLButtonElement) }, "As the owner"),
       h("button", { class: "ghost", onclick: (e: Event) => run("stranger", e.currentTarget as HTMLButtonElement) }, "As a stranger")), out);
@@ -102,8 +112,11 @@ function tryClassical() {
 
 function tryForge() {
   const out = liveBox();
+  const claim = latest(out);
   const run = (btn: HTMLButtonElement, mode: "own-key" | "enrolled-key") => busy(btn, async () => {
-    setResult(out, result("info", "Generating an ML-DSA-87 key in your browser and signing…"));
+    const show = claim();
+    const who = h("b", {}, mode === "own-key" ? "Attacker's own key: " : "Vault's public key, attacker's signature: ");
+    show(result("info", "Generating an ML-DSA-87 key in your browser and signing…"));
     await new Promise((r) => setTimeout(r, 30));
     const kp = mldsa87.keygen();
     const [nonce, block] = await Promise.all([read<bigint>(addr.vault, "nonce"), pub.getBlock()]);
@@ -117,16 +130,22 @@ function tryForge() {
       pubkey = (`0x${tx.input.slice(2 + 8 + 64 * 3, 2 + 8 + 64 * 3 + 2592 * 2)}`) as Hex;
     }
     const why = await simulate(addr.vault, DEAD, encodeFunctionData({ abi, functionName: "spendPQ", args: [DEAD, amount, deadline, pubkey, sig] }));
-    setResult(out, why ? result("no", h("b", {}, "Refused. "), why) : result("ok", "Accepted. That should not happen: please report it."));
-  });
+    show(why ? result("ok", who, "refused, as it should be. ", why) : result("no", who, "accepted. That should not happen: please report it."));
+  }, out);
   return h("div", { class: "card" }, h("h3", {}, "Forge a post-quantum spend"),
-    h("p", {}, "Your browser makes a fresh ML-DSA-87 key, signs a 2 QOR withdrawal from the live vault, and asks the chain to check it."),
+    h("p", {}, "Play the attacker. Your browser makes a fresh ML-DSA-87 key and signs a 2 QOR withdrawal from the live vault. Present it under that key, or under the vault's real public key (which is public). The vault should refuse both."),
     h("div", { class: "row" },
-      h("button", { onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement, "own-key") }, "Sign with my own key"),
-      h("button", { class: "ghost", onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement, "enrolled-key") }, "Claim the vault's key")), out);
+      h("button", { onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement, "own-key") }, "Present my own key"),
+      h("button", { class: "ghost", onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement, "enrolled-key") }, "Present the vault's key")), out);
 }
 
-let drillKey: bigint | undefined = localStorage.getItem("tripwire.drillKey") ? BigInt(localStorage.getItem("tripwire.drillKey")!) : undefined;
+function savedDrillKey(): bigint | undefined {
+  const v = localStorage.getItem("tripwire.drillKey");
+  if (v && /^\d{1,13}$/.test(v)) return BigInt(v);
+  if (v) localStorage.removeItem("tripwire.drillKey");
+  return undefined;
+}
+let drillKey: bigint | undefined = savedDrillKey();
 function tryDrill() {
   const out = liveBox();
   const run = (btn: HTMLButtonElement) => busy(btn, async () => {
@@ -138,11 +157,11 @@ function tryDrill() {
     const secs = ((performance.now() - t) / 1000).toFixed(1);
     const why = await simulate(addr.registry, DEAD, encodeFunctionData({ abi, functionName: "proveDrillBreak", args: [drillKey] }));
     setResult(out, result(why ? "info" : "ok", h("b", {}, `Found in ${secs}s: `), h("code", {}, String(drillKey)), h("br"),
-      why ? `The live registry answered: ${why}.` : "The live registry would accept this key and move every vault that reads it to level 1. Nobody has sent it yet; use the sandbox below to send it to a registry of your own."));
+      why ? `The live registry answered: ${why}.` : "The live registry would accept this key and move every vault that reads it to level 1. Anyone may send it; no permission is needed. Level 1 is the drill: it only lowers the ordinary key's cap and freezes nothing. We have left the shared registry at level 0 so each visitor sees the starting state; send the key to a registry of your own in the sandbox below."));
     renderSandbox();
-  });
+  }, out);
   return h("div", { class: "card" }, h("h3", {}, "Break the drill curve"),
-    h("p", {}, "Rung 1 is a 40-bit elliptic curve, weak on purpose. Your browser can recover its private key in seconds, the way a quantum computer would recover a real one."),
+    h("p", {}, "Rung 1 is a 40-bit elliptic curve, weak on purpose. Your browser recovers its private key in seconds by ordinary search (baby-step giant-step). A real curve would need a quantum computer; this rung exists so the alarm can be rehearsed for real."),
     h("button", { onclick: (e: Event) => run(e.currentTarget as HTMLButtonElement) }, "Break it in my browser"), out);
 }
 
@@ -184,10 +203,12 @@ async function act(label: string, to: Hex, data: Hex, opts: { value?: bigint; ga
   }
   const wallet = createWalletClient({ account, chain: diana, transport: custom(provider) });
   const hash = await wallet.sendTransaction({ to, data, value: opts.value, gas: opts.gas ?? 1_500_000n });
-  note("info", label, "Sent, waiting for the receipt… ", link(txUrl(hash), short(hash)));
+  note("info", label, "Sent, waiting for the receipt… ", h("code", {}, short(hash)));
   const rc = await pub.waitForTransactionReceipt({ hash });
   log.shift();
-  note(rc.status === "success" ? "ok" : "no", label, rc.status === "success" ? "Accepted on chain. " : "Refused on chain. ", link(txUrl(hash), short(hash)));
+  const native = await nativeHash(hash);
+  note(rc.status === "success" ? "ok" : "no", label, rc.status === "success" ? "Accepted on chain. " : "Refused on chain. ",
+    native ? link(txUrl(native), "Open in the explorer (Testnet)") : h("code", {}, hash));
   return rc.status === "success" ? rc : undefined;
 }
 function note(kind: "ok" | "no" | "info", label: string, ...kids: Child[]) {
@@ -258,11 +279,11 @@ async function renderSandbox() {
 // ---------------------------------------------------------------- recorded proof
 function proofTable(part: string) {
   return h("div", { class: "tablewrap", tabindex: "0", role: "region", "aria-label": `Recorded transactions: ${part}` }, h("table", {},
-    h("thead", {}, h("tr", {}, h("th", {}, "What happened"), h("th", {}, "Result"), h("th", {}, "Transaction"))),
+    h("thead", {}, h("tr", {}, h("th", {}, "What happened"), h("th", {}, "Result"), h("th", {}, "Receipt"))),
     h("tbody", {}, ...proofSteps.filter((s) => s.part === part).map((s) => h("tr", {},
       h("td", {}, s.what),
       h("td", {}, h("span", { class: `pill ${s.status === "success" ? "ok" : "no"}` }, s.status === "success" ? "Accepted" : "Refused"), s.reason ? h("div", { class: "note mono" }, s.reason.split("(")[0]) : null),
-      h("td", {}, link(txUrl(s.tx), short(s.tx))))))));
+      h("td", {}, s.nativeTx ? link(txUrl(s.nativeTx), "Open receipt") : "", h("div", { class: "note mono", title: s.tx }, short(s.tx))))))));
 }
 
 // ---------------------------------------------------------------- page
@@ -272,14 +293,14 @@ document.getElementById("app")!.append(
     h("div", { class: "hero" },
       h("h1", {}, "A treasury that tightens the moment a curve breaks."),
       h("p", { class: "lede" }, "Tripwire is a vault on QoreChain that watches two public keys nobody holds. When someone proves they broke one, the ordinary key's spending cap tightens on its own, and only an ML-DSA-87 signature, checked by QoreChain's native pqcVerify, still moves funds.")),
-    h("section", {}, h("h2", {}, "The live vault"), h("p", { class: "sub" }, "The alarm level only ever goes up, and anyone can raise it by presenting a proof. No admin, no oracle."), statusBox),
     h("section", {}, h("h2", {}, "Try it, no wallet needed"),
       h("p", { class: "sub" }, "Each button asks the deployed contracts on Diana what they would do. Nothing is sent and nothing is mocked: the answers are the contracts' own."),
       h("div", { class: "grid" }, tryClassical(), tryForge(), tryDrill())),
+    h("section", {}, h("h2", {}, "The live vault"), h("p", { class: "sub" }, "The alarm level only ever goes up, and anyone can raise it by presenting a proof. No admin, no oracle."), statusBox),
     h("section", {}, h("h2", {}, "Walk the whole ladder in your own sandbox"),
       h("p", { class: "sub" }, "A sandbox is a private registry and vault. Its drill rung is the real one; its secp256k1 rung is a key your browser holds, so you can rehearse level 2 without touching anyone else's vault."), sandboxBox),
     h("section", {}, h("h2", {}, "Already on chain"),
-      h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots.`),
+      h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots. The explorer opens on Mainnet: click Testnet at its top once and the receipts load. The hash under each link is the EVM hash, for cast receipt or any RPC.`),
       h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B")),
     h("section", {}, h("h2", {}, "What it does and does not claim"),
       h("div", { class: "grid" },

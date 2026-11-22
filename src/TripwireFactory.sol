@@ -6,7 +6,8 @@ import {TripwireVault} from "./TripwireVault.sol";
 import {ITripwire} from "./ITripwire.sol";
 
 /// @title TripwireFactory
-/// @notice Deploys vaults. `createVault` attaches a vault to an existing registry.
+/// @notice Deploys vaults. `createVault` attaches a vault to an existing registry. A new vault
+/// is empty and refuses deposits until its owner has enrolled an ML-DSA-87 key.
 /// `createSandbox` also deploys a private registry whose rung-2 canary is a key the caller
 /// chooses, so one person can rehearse every level without touching anyone else's vault.
 contract TripwireFactory {
@@ -14,20 +15,18 @@ contract TripwireFactory {
 
     function createVault(ITripwire registry, uint256 capNormal, uint256 capDrill, uint256 period)
         external
-        payable
         returns (TripwireVault vault)
     {
-        vault = new TripwireVault{value: msg.value}(registry, msg.sender, capNormal, capDrill, period);
+        vault = new TripwireVault(registry, msg.sender, capNormal, capDrill, period);
         emit VaultCreated(msg.sender, address(vault), address(registry), false);
     }
 
     function createSandbox(address sandboxCanary, uint256 capNormal, uint256 capDrill, uint256 period)
         external
-        payable
         returns (CanaryRegistry registry, TripwireVault vault)
     {
-        registry = new CanaryRegistry(sandboxCanary);
-        vault = new TripwireVault{value: msg.value}(registry, msg.sender, capNormal, capDrill, period);
+        registry = new CanaryRegistry(sandboxCanary, true);
+        vault = new TripwireVault(registry, msg.sender, capNormal, capDrill, period);
         emit VaultCreated(msg.sender, address(vault), address(registry), true);
     }
 }

@@ -10,7 +10,11 @@ import {TripwireVault} from "../src/TripwireVault.sol";
 /// The real precompile cannot run in Foundry (a fork does not carry chain precompiles), so it is
 /// exercised by scripts/spike-pqcverify.ts and by the transactions in docs/PROOF.md.
 contract MockPqcVerify {
-    function pqcVerify(bytes calldata pubkey, bytes calldata signature, bytes calldata message) external pure returns (bool) {
+    function pqcVerify(bytes calldata pubkey, bytes calldata signature, bytes calldata message)
+        external
+        pure
+        returns (bool)
+    {
         if (signature.length < 32) return false;
         return bytes32(signature[:32]) == keccak256(abi.encodePacked("ok", pubkey, message));
     }
@@ -44,12 +48,13 @@ abstract contract Base is Test {
         vm.etch(PQC_VERIFY, address(new MockPqcVerify()).code);
         pqKey = _key(1);
         otherPqKey = _key(2);
-        registry = new CanaryRegistry(vm.addr(canaryKey));
-        vault = new TripwireVault{value: 100 ether}(registry, owner, CAP_NORMAL, CAP_DRILL, PERIOD);
+        registry = new CanaryRegistry(vm.addr(canaryKey), true);
+        vault = new TripwireVault(registry, owner, CAP_NORMAL, CAP_DRILL, PERIOD);
         bytes32 h = keccak256(pqKey);
         bytes memory possession = _sig(pqKey, vault.enrollDigest(h));
+        vm.deal(owner, 100 ether);
         vm.prank(owner);
-        vault.enroll(pqKey, possession);
+        vault.enroll{value: 100 ether}(pqKey, possession);
         vm.warp(1_800_000_000);
     }
 

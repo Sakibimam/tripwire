@@ -83,7 +83,7 @@ contract TripwireVaultTest is Base {
     // -------------------------------------------------------- enrollment
 
     function _fresh() internal returns (TripwireVault v) {
-        v = new TripwireVault{value: 5 ether}(registry, owner, CAP_NORMAL, CAP_DRILL, PERIOD);
+        v = new TripwireVault(registry, owner, CAP_NORMAL, CAP_DRILL, PERIOD);
     }
 
     function test_nothingSpendableBeforeEnrollment() public {
@@ -381,7 +381,9 @@ contract TripwireVaultTest is Base {
         bytes memory oldSig = _sig(pqKey, vault.spendDigest(alice, 1 ether, 1, deadline));
         vm.expectRevert(TripwireVault.WrongPqKey.selector);
         vault.spendPQ(alice, 1 ether, deadline, pqKey, oldSig);
-        vault.spendPQ(alice, 1 ether, deadline, otherPqKey, _sig(otherPqKey, vault.spendDigest(alice, 1 ether, 1, deadline)));
+        vault.spendPQ(
+            alice, 1 ether, deadline, otherPqKey, _sig(otherPqKey, vault.spendDigest(alice, 1 ether, 1, deadline))
+        );
     }
 
     function test_rotateNeedsBothSignatures() public {
@@ -416,7 +418,12 @@ contract TripwireVaultTest is Base {
         assertEq(alice.balance, spent);
     }
 
-    function testFuzz_strangerCannotMoveFunds(address caller, bytes calldata junkKey, bytes calldata junkSig, uint256 amount) public {
+    function testFuzz_strangerCannotMoveFunds(
+        address caller,
+        bytes calldata junkKey,
+        bytes calldata junkSig,
+        uint256 amount
+    ) public {
         vm.assume(caller != owner);
         amount = bound(amount, 1, 100 ether);
         vm.startPrank(caller);
@@ -430,16 +437,80 @@ contract TripwireVaultTest is Base {
         assertEq(address(vault).balance, 100 ether);
     }
 
+    // ------------------------------------------- findings from the attack review
+
+    /// No vault holds funds without a bound ML-DSA-87 key: deposits are refused until enrollment.
+    function test_unenrolledVaultRefusesDeposits() public {
+        TripwireVault v = _fresh();
+        (bool ok, bytes memory ret) = address(v).call{value: 1 ether}("");
+        assertFalse(ok);
+        assertEq(bytes4(ret), TripwireVault.NotArmed.selector);
+        assertEq(address(v).balance, 0);
+    }
+
+    /// At level 2 an unenrolled vault can never be enrolled, so it must never take funds.
+    function test_unenrolledVaultAtLevel2CannotStrandFunds() public {
+        TripwireVault v = _fresh();
+        _breakSecp();
+        bytes memory possession = _sig(pqKey, v.enrollDigest(keccak256(pqKey)));
+        vm.deal(owner, 1 ether);
+        vm.prank(owner);
+        vm.expectRevert(TripwireVault.OwnerKeyFrozen.selector);
+        v.enroll{value: 1 ether}(pqKey, possession);
+        (bool ok,) = address(v).call{value: 1 ether}("");
+        assertFalse(ok);
+        assertEq(address(v).balance, 0);
+    }
+
+    function test_enrollCanCarryTheFirstDeposit() public {
+        TripwireVault v = _fresh();
+        bytes memory possession = _sig(pqKey, v.enrollDigest(keccak256(pqKey)));
+        vm.deal(owner, 3 ether);
+        vm.prank(owner);
+        v.enroll{value: 3 ether}(pqKey, possession);
+        assertEq(address(v).balance, 3 ether);
+        (bool ok,) = address(v).call{value: 1 ether}("");
+        assertTrue(ok);
+    }
+
+    /// A signed authorisation has a bounded life: at most MAX_AUTH_LIFETIME from when it is used.
+    function testFuzz_deadlineCannotBeFarAhead(uint256 extra) public {
+        uint256 far = bound(extra, block.timestamp + vault.MAX_AUTH_LIFETIME() + 1, type(uint256).max);
+        bytes memory sig = _sig(pqKey, vault.spendDigest(alice, 1 ether, 0, far));
+        vm.expectRevert(TripwireVault.DeadlineTooFar.selector);
+        vault.spendPQ(alice, 1 ether, far, pqKey, sig);
+        uint256 edge = block.timestamp + vault.MAX_AUTH_LIFETIME();
+        sig = _sig(pqKey, vault.spendDigest(alice, 1 ether, 0, edge));
+        vault.spendPQ(alice, 1 ether, edge, pqKey, sig);
+    }
+
+    /// A signed but unsent authorisation can be voided with a post-quantum signature.
+    function test_cancelVoidsAnOutstandingAuthorisation() public {
+        bytes memory leaked = _sig(pqKey, vault.spendDigest(alice, 50 ether, 0, deadline));
+        bytes memory cancel = _sig(pqKey, vault.cancelDigest(0, deadline));
+        vm.prank(alice); // anyone may relay it
+        vault.cancelPQ(deadline, pqKey, cancel);
+        assertEq(vault.nonce(), 1);
+        vm.expectRevert(TripwireVault.BadPqSignature.selector);
+        vault.spendPQ(alice, 50 ether, deadline, pqKey, leaked);
+        vm.expectRevert(TripwireVault.BadPqSignature.selector);
+        vault.cancelPQ(deadline, pqKey, cancel);
+        bytes memory wrong = _sig(otherPqKey, vault.cancelDigest(1, deadline));
+        vm.expectRevert(TripwireVault.WrongPqKey.selector);
+        vault.cancelPQ(deadline, otherPqKey, wrong);
+    }
+
     // ---------------------------------------------------------- factory
 
     function test_factoryCreatesSandbox() public {
         TripwireFactory f = new TripwireFactory();
         vm.deal(alice, 2 ether);
         vm.prank(alice);
-        (CanaryRegistry r, TripwireVault v) = f.createSandbox{value: 2 ether}(vm.addr(canaryKey), 1 ether, 0.1 ether, 1 hours);
+        (CanaryRegistry r, TripwireVault v) = f.createSandbox(vm.addr(canaryKey), 1 ether, 0.1 ether, 1 hours);
         assertEq(v.owner(), alice);
         assertEq(address(v.registry()), address(r));
-        assertEq(address(v).balance, 2 ether);
+        assertEq(address(v).balance, 0);
+        assertTrue(r.drillRung());
         assertFalse(r.isCanonical());
         vm.prank(alice);
         TripwireVault v2 = f.createVault(registry, 1 ether, 0.1 ether, 1 hours);
@@ -450,7 +521,8 @@ contract TripwireVaultTest is Base {
     // ------------------------------------------------- hostile registry
 
     function _vaultOn(address reg) internal returns (TripwireVault v) {
-        v = new TripwireVault{value: 5 ether}(ITripwire(reg), owner, CAP_NORMAL, CAP_DRILL, PERIOD);
+        v = new TripwireVault(ITripwire(reg), owner, CAP_NORMAL, CAP_DRILL, PERIOD);
+        vm.deal(address(v), 5 ether); // forced in (as selfdestruct could); deposits are refused before enrollment
     }
 
     /// A registry that reverts, burns gas or answers out of range reads as level 2: the ordinary

@@ -18,14 +18,25 @@ contract CanaryRegistryTest is Base {
     }
 
     function test_canonicalRegistryUsesTheKeyNobodyHolds() public {
-        CanaryRegistry real = new CanaryRegistry(registry.SECP256K1_NOBODY());
+        CanaryRegistry real = new CanaryRegistry(registry.SECP256K1_NOBODY(), false);
         assertTrue(real.isCanonical());
+        assertFalse(new CanaryRegistry(registry.SECP256K1_NOBODY(), true).isCanonical());
         assertTrue(real.verifyDerivation());
+    }
+
+    /// The drill key is public. Where the drill rung is off (the canonical registry), revealing
+    /// it changes nothing, for anyone, ever.
+    function test_drillKeyCannotMoveARegistryWithoutADrillRung() public {
+        CanaryRegistry real = new CanaryRegistry(registry.SECP256K1_NOBODY(), false);
+        vm.expectRevert(CanaryRegistry.DrillRungOff.selector);
+        real.proveDrillBreak(DRILL_KEY);
+        assertEq(real.level(), 0);
+        assertEq(real.drillBrokenAt(), 0);
     }
 
     function test_constructorRejectsZeroCanary() public {
         vm.expectRevert(CanaryRegistry.ZeroCanary.selector);
-        new CanaryRegistry(address(0));
+        new CanaryRegistry(address(0), false);
     }
 
     function test_curveConstantsAreConsistent() public pure {
@@ -113,7 +124,7 @@ contract CanaryRegistryTest is Base {
 
     function test_secpProofIsBoundToRegistryAndChain() public {
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(canaryKey, registry.breakProofDigest(address(this)));
-        CanaryRegistry other = new CanaryRegistry(vm.addr(canaryKey));
+        CanaryRegistry other = new CanaryRegistry(vm.addr(canaryKey), true);
         vm.expectRevert(CanaryRegistry.InvalidProof.selector);
         other.proveSecp256k1Break(v, r, s);
         vm.chainId(1);

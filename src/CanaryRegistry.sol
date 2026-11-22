@@ -8,8 +8,10 @@ import {ITripwire} from "./ITripwire.sol";
 /// @notice Two public keys nobody holds the private key for. Whoever proves they can use one
 /// trips the matching rung, permanently, for every contract that reads `level()`.
 ///
-/// Rung 1 (drill): a key on a 40-bit curve. Anyone can break it in seconds; it exists so the
-/// alarm path can be exercised end to end.
+/// Rung 1 (drill): a key on a 40-bit curve. Anyone can break it in seconds, for free, so it
+/// exists only in rehearsal registries (`drillRung == true`), where the alarm path can be
+/// exercised end to end. The canonical registry is built without it: there, `level()` can only
+/// ever move on a signature from the secp256k1 canary key.
 /// Rung 2 (secp256k1): a key on the curve that secures EVM accounts. A valid signature from it
 /// means secp256k1 keys can be forged in public.
 ///
@@ -40,6 +42,9 @@ contract CanaryRegistry is ITripwire {
     /// @notice The address whose signature trips rung 2. SECP256K1_NOBODY in the real registry;
     /// a sandbox registry may use a key its creator holds so the last rung can be rehearsed.
     address public immutable secp256k1Canary;
+    /// @notice Whether rung 1 exists here. False in the canonical registry: a rung anyone can
+    /// trip for free must never change a real vault's cap.
+    bool public immutable drillRung;
 
     uint64 public drillBrokenAt;
     uint64 public secp256k1BrokenAt;
@@ -51,10 +56,12 @@ contract CanaryRegistry is ITripwire {
     error AlreadyBroken();
     error InvalidProof();
     error ZeroCanary();
+    error DrillRungOff();
 
-    constructor(address secp256k1Canary_) {
+    constructor(address secp256k1Canary_, bool drillRung_) {
         if (secp256k1Canary_ == address(0)) revert ZeroCanary();
         secp256k1Canary = secp256k1Canary_;
+        drillRung = drillRung_;
     }
 
     /// @inheritdoc ITripwire
@@ -64,15 +71,17 @@ contract CanaryRegistry is ITripwire {
         return LEVEL_NORMAL;
     }
 
-    /// @notice True when rung 2 is guarded by the key nobody holds (not a sandbox).
+    /// @notice True when rung 2 is guarded by the key nobody holds and there is no drill rung:
+    /// the only thing that can move this registry is a public break of secp256k1.
     function isCanonical() external view returns (bool) {
-        return secp256k1Canary == SECP256K1_NOBODY;
+        return secp256k1Canary == SECP256K1_NOBODY && !drillRung;
     }
 
     /// @notice Trip rung 1 by revealing the drill key's discrete log: privateKey * G == Q.
     /// @dev The proof is the secret itself, so a pending proof can be copied by someone else.
     /// That only changes who is logged as `drillBreaker`; nothing is paid out.
     function proveDrillBreak(uint256 privateKey) external {
+        if (!drillRung) revert DrillRungOff();
         if (drillBrokenAt != 0) revert AlreadyBroken();
         if (privateKey == 0 || privateKey >= DrillCurve.N) revert InvalidProof();
         (uint256 x, uint256 y) = DrillCurve.mulBase(privateKey);
@@ -103,13 +112,16 @@ contract CanaryRegistry is ITripwire {
     /// x = keccak256(phrase, counter) mod p, the point is on the curve, y is even, and the
     /// secp256k1 point hashes to SECP256K1_NOBODY. Anyone can call this to check nobody picked the keys.
     function verifyDerivation() external pure returns (bool) {
-        if (uint256(keccak256(abi.encodePacked(DRILL_PHRASE, PHRASE_COUNTER))) % DrillCurve.P != DRILL_QX) return false;
+        if (uint256(keccak256(abi.encodePacked(DRILL_PHRASE, PHRASE_COUNTER))) % DrillCurve.P != DRILL_QX) {
+            return false;
+        }
         if (!DrillCurve.isOnCurve(DRILL_QX, DRILL_QY) || DRILL_QY & 1 != 0) return false;
 
         if (uint256(keccak256(abi.encodePacked(SECP256K1_PHRASE, PHRASE_COUNTER))) % SECP256K1_P != SECP256K1_QX) {
             return false;
         }
-        uint256 rhs = addmod(mulmod(mulmod(SECP256K1_QX, SECP256K1_QX, SECP256K1_P), SECP256K1_QX, SECP256K1_P), 7, SECP256K1_P);
+        uint256 rhs =
+            addmod(mulmod(mulmod(SECP256K1_QX, SECP256K1_QX, SECP256K1_P), SECP256K1_QX, SECP256K1_P), 7, SECP256K1_P);
         if (mulmod(SECP256K1_QY, SECP256K1_QY, SECP256K1_P) != rhs || SECP256K1_QY & 1 != 0) return false;
         return address(uint160(uint256(keccak256(abi.encodePacked(SECP256K1_QX, SECP256K1_QY))))) == SECP256K1_NOBODY;
     }
