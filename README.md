@@ -155,7 +155,8 @@ forge script script/Deploy.s.sol --rpc-url qorechain_testnet --broadcast --slow
 npx tsx scripts/proof.ts                                # reruns the whole proof and rewrites docs/PROOF.md
 ```
 
-`npx tsx scripts/spike-pqcverify.ts` checks the precompile by itself, and
+`npx tsx scripts/check-precompile.ts` asks the live `pqcVerify` precompile to accept one valid ML-DSA-87
+signature and refuse five bad ones, and prints PASS or FAIL (the Foundry tests use a stand-in for it).
 `python3 tools/gen_drill_curve.py` re-derives the drill curve and its key from the phrase.
 
 ## Security
