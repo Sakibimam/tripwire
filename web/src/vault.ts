@@ -82,6 +82,76 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     message(backup.vault ? "Backup downloaded with vault address." : "Backup downloaded. Confirm you saved it before creating.", true);
   });
   saved.onchange = validate;
+  create.onclick = guard(async () => {
+    validate();
+    if (!backup || !downloaded || !saved.checked || error.textContent) throw new Error("Download and acknowledge a valid backup first.");
+    const b = backup;
+    if (b.vault) throw new Error("This backup already has a vault.");
+    const receipt = await act("Create vault", addr.factory, encodeFunctionData({ abi: factoryAbi, functionName: "createVault",
+      args: [addr.registry, amount(b.capNormal), amount(b.capDrill), BigInt(b.period)] }), undefined, 4_000_000n);
+    for (const log of receipt.logs) {
+      if (log.address.toLowerCase() !== addr.factory.toLowerCase()) continue;
+      try {
+        const ev = decodeEventLog({ abi, data: log.data, topics: log.topics });
+        if (ev.eventName === "VaultCreated" && !ev.args.sandbox && ev.args.owner.toLowerCase() === b.owner.toLowerCase() && ev.args.registry.toLowerCase() === addr.registry.toLowerCase()) b.vault = ev.args.vault;
+      } catch { /* another event */ }
+    }
+    if (!b.vault) throw new Error("Transaction succeeded but no matching VaultCreated event was found. Keep your backup and transaction receipt.");
+    persist(); downloaded = false; saved.checked = false;
+    download.textContent = "Download backup with vault address";
+    fields.forEach((input) => input.disabled = true);
+    await renderDashboard();
+  });
+  async function verify(b: Backup, allowUnenrolled: boolean) {
+    if (!b.vault) return;
+    const [actualOwner, registry, hash] = await Promise.all([read<Hex>(b.vault, "owner"), read<Hex>(b.vault, "registry"), read<Hex>(b.vault, "pqKeyHash")]);
+    if (actualOwner.toLowerCase() !== owner().toLowerCase()) throw new Error("Vault owner does not match the connected account.");
+    if (registry.toLowerCase() !== addr.registry.toLowerCase()) throw new Error("Vault does not use the canonical registry.");
+    const expected = keccak256(mldsa87.keygen(hexToBytes(b.pqSeed)).publicKey);
+    if (hash.toLowerCase() !== expected.toLowerCase() && !(allowUnenrolled && BigInt(hash) === 0n)) throw new Error("Backup key does not match the vault's pqKeyHash. Refusing to load.");
+  }
+  async function renderDashboard() {
+    dashboard.replaceChildren();
+    const b = backup;
+    if (!b?.vault) return;
+    await verify(b, true);
+    const vault = b.vault;
+    const [level, cap, left, balance, hash] = await Promise.all([read<number>(vault, "level"), read<bigint>(vault, "currentCap"), read<bigint>(vault, "remainingAllowance"), pub.getBalance({ address: vault }), read<Hex>(vault, "pqKeyHash")]);
+    const kp = mldsa87.keygen(hexToBytes(b.pqSeed));
+    const card = h("div", { class: "card" }, h("h3", {}, "Your real vault"), link(addrUrl(vault), vault),
+      h("p", {}, `Level ${level} · Current cap ${qor(cap)} · Remaining allowance ${qor(left)} · Balance ${qor(balance)}`));
+    const action = (label: string, fn: () => Promise<void>) => h("button", { onclick: guard(async () => { await fn(); await renderDashboard(); }) }, label);
+    card.append(action("Refresh vault", async () => {}));
+    if (BigInt(hash) === 0n) {
+      card.append(h("p", { class: "note" }, `Vault is empty until enrollment. Enroll with an initial deposit of ${b.initialDeposit} QOR. Download the updated backup above first.`),
+        action("Enroll + deposit", async () => {
+          if (!downloaded || !saved.checked) throw new Error("Download the backup with the vault address and acknowledge it first.");
+          await act("Enroll + deposit", vault, encodeFunctionData({ abi, functionName: "enroll", args: [toHex(kp.publicKey), toHex(mldsa87.sign(kp.secretKey, hexToBytes(digests.enroll(vault, keccak256(kp.publicKey)))))] }), amount(b.initialDeposit));
+        }));
+    } else {
+      for (const pq of [false, true]) {
+        const to = h("input", { id: `vault-to-${pq}`, placeholder: "0x…" });
+        const value = h("input", { id: `vault-amount-${pq}`, inputmode: "decimal", placeholder: "0.1" });
+        const title = pq ? "Spend with ML-DSA-87" : "Spend with ordinary key";
+        card.append(h("div", { class: "step" }, h("h3", {}, title), field("Recipient", to), field("Amount (QOR)", value),
+          ...(pq ? [h("p", { class: "note" }, "Signature deadline: 1 hour from the latest block.")] : []),
+          action(title, async () => {
+            if (!isAddress(to.value) || BigInt(to.value) === 0n) throw new Error("Enter a valid nonzero recipient address.");
+            const target = to.value as Hex, wei = amount(value.value);
+            let data: Hex;
+            if (pq) {
+              const [nonce, block] = await Promise.all([read<bigint>(vault, "nonce"), pub.getBlock()]);
+              const deadline = block.timestamp + 3600n;
+              data = encodeFunctionData({ abi, functionName: "spendPQ", args: [target, wei, deadline, toHex(kp.publicKey), toHex(mldsa87.sign(kp.secretKey, hexToBytes(digests.spend(vault, nonce, deadline, target, wei))))] });
+            } else data = encodeFunctionData({ abi, functionName: "spend", args: [target, wei] });
+            await act(title, vault, data);
+          })));
+      }
+      const more = h("input", { id: "vault-more", inputmode: "decimal", placeholder: "1" });
+      card.append(h("div", { class: "step" }, field("Deposit more (QOR)", more), action("Deposit more", async () => { await act("Deposit", vault, "0x", amount(more.value)); })));
+    }
+    dashboard.replaceChildren(card);
+  }
   for (const field of fields) field.oninput = () => {
     if (backup?.vault) return;
     backup = undefined; downloaded = false; saved.checked = false; validate();
@@ -93,5 +163,33 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     h("p", { class: "note" }, "The backup contains your secret seed. Anyone holding it can spend all funds. Store it privately offline; this browser also stores it per owner account."),
     download, h("label", { for: saved.id }, saved, "I saved it, losing it means funds above the cap and everything at level 2 are unrecoverable"), create), dashboard, out);
   validate();
-  return { element: root, refresh: async () => { validate(); } };
+  const load = h("input", { type: "file", id: "vault-backup", accept: ".json,application/json" });
+  load.onchange = guard(async () => {
+    const file = load.files?.[0];
+    if (!file) return;
+    if (file.size > 16384) throw new Error("Backup file is too large.");
+    const candidate = parseBackup(JSON.parse(await file.text()), owner());
+    if (!candidate.vault) throw new Error("Use the updated backup containing the vault address.");
+    await verify(candidate, false);
+    backup = candidate; downloaded = false; saved.checked = false; persist();
+    download.textContent = "Download backup with vault address";
+    fields.forEach((input) => input.disabled = true);
+    await renderDashboard(); message("Backup owner and enrolled post-quantum key verified.", true);
+  });
+  root.append(h("div", { class: "card" }, h("h3", {}, "Load a vault from a backup file"), field("Backup JSON", load)));
+  return { element: root, refresh: async () => {
+    backup = undefined; dashboard.replaceChildren(); downloaded = false; saved.checked = false;
+    fields.forEach((input) => input.disabled = false);
+    try {
+      const stored = localStorage.getItem(storageKey());
+      if (stored) {
+        const candidate = parseBackup(JSON.parse(stored), owner());
+        await verify(candidate, true); backup = candidate;
+        if (candidate.vault) fields.forEach((input) => input.disabled = true);
+        else { normal.value = candidate.capNormal; drill.value = candidate.capDrill; days.value = String(Number(candidate.period) / 86400); deposit.value = candidate.initialDeposit; }
+        await renderDashboard();
+      }
+    } catch (e) { message(reason(e)); }
+    validate();
+  } };
 }
