@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NATIVE, cancelText, rejectedText, openState, storeLock, readLock, lockDoubt, loadedElsewhere, type OpenRequest, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, isPendingKey, keepOpen, requireReadBack, type Asset, type PendingKey } from "./src/treasury-model";
+import { NATIVE, cancelText, rejectedText, openState, storeLock, readLock, cappedDeadline, walletBusy, loadedElsewhere, type OpenRequest, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, isPendingKey, keepOpen, requireReadBack, type Asset, type PendingKey } from "./src/treasury-model";
 
 const A = "0x1111111111111111111111111111111111111111" as const, B = "0x2222222222222222222222222222222222222222" as const, T = "0x3333333333333333333333333333333333333333" as const;
 const k1 = `0x${"01".repeat(32)}` as const, k2 = `0x${"02".repeat(32)}` as const;
@@ -143,19 +143,19 @@ test("calls that hand over control, permits and calls the page cannot decode are
 });
 
 test("a kept lock is read back whole, deposits included, and one out of range is doubted rather than waited on", () => {
-  const o: OpenRequest = { label: "Pay", account: A, to: T, data: "0x12", from: 7n, saved: 1000n, pq: { treasury: T, nonce: 4n, deadline: 4600n } };
+  const o: OpenRequest = { label: "Pay", account: A, to: T, data: "0x12", from: 7n, pq: { treasury: T, nonce: 4n, deadline: 4600n } };
   assert.deepEqual(readLock(storeLock(o), T), o);
   const deposit: OpenRequest = { ...o, pq: undefined };
   assert.deepEqual(readLock(storeLock(deposit), T), deposit);
   assert.equal(readLock("{\"label\":1}", T), undefined);
   assert.equal(readLock("not json", T), undefined);
   assert.equal(readLock(JSON.stringify({ label: "x", account: A, to: T, data: "0x", from: "1", pq: { nonce: "0" } }), T), undefined);
-  assert.equal(lockDoubt(o, 1200n, 4n), "");
-  assert.equal(lockDoubt(o, 1200n), ""); // a failed nonce read alone raises no doubt
-  assert.equal(lockDoubt(deposit, 1200n), "");
-  assert.match(lockDoubt({ ...o, pq: { ...o.pq!, deadline: 99999999n } }, 1200n, 4n), /deadline/);
-  assert.match(lockDoubt({ ...o, pq: { ...o.pq!, nonce: 6n } }, 1200n, 4n), /ahead/);
-  assert.equal(lockDoubt({ ...o, pq: { ...o.pq!, nonce: 5n } }, 1200n, 4n), "");
-  assert.match(lockDoubt({ ...o, saved: 99999999n }, 1200n, 4n), /saved/);
-  assert.match(lockDoubt({ ...o, saved: undefined }, 1200n, 4n), /saved/);
+  // The deadline is judged against the chain's clock only. An honest lock, or one from an older version with no saved time, stands.
+  assert.equal(cappedDeadline(o, 1000n), undefined);
+  assert.equal(cappedDeadline(o, 700n), undefined); // a node a few minutes behind does not cut an honest lock
+  assert.equal(cappedDeadline(deposit, 1000n), undefined);
+  assert.equal(cappedDeadline({ ...o, pq: { ...o.pq!, deadline: 99999999n } }, 1000n), 4600n);
+  assert.equal(walletBusy([-32002], ""), true);
+  assert.equal(walletBusy([undefined], "Request of type 'eth_sendTransaction' already pending"), true);
+  assert.equal(walletBusy([], "An unknown RPC error occurred."), false);
 });

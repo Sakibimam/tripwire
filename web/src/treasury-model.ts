@@ -162,11 +162,11 @@ export const rejectedText = (label: string) =>
  * A request the page handed to the wallet and then stopped waiting for. The page cannot take it
  * back, so it stays locked until the request can no longer be carried out.
  */
-export type OpenRequest = { label: string; account: Hex; to: Hex; data: Hex; from: bigint; pq?: { treasury: Hex; nonce: bigint; deadline: bigint }; saved?: bigint };
+export type OpenRequest = { label: string; account: Hex; to: Hex; data: Hex; from: bigint; pq?: { treasury: Hex; nonce: bigint; deadline: bigint } };
 
 /** A lock as kept in the browser between visits. */
 export function storeLock(o: OpenRequest): string {
-  return JSON.stringify({ label: o.label, account: o.account, to: o.to, data: o.data, from: String(o.from), saved: o.saved === undefined ? undefined : String(o.saved),
+  return JSON.stringify({ label: o.label, account: o.account, to: o.to, data: o.data, from: String(o.from),
     pq: o.pq && { treasury: o.pq.treasury, nonce: String(o.pq.nonce), deadline: String(o.pq.deadline) } });
 }
 
@@ -176,21 +176,23 @@ export function readLock(text: string | null, treasury: Hex): OpenRequest | unde
     const k = JSON.parse(text ?? "null");
     const hex = (x: unknown) => typeof x === "string" && /^0x[0-9a-fA-F]*$/.test(x);
     if (!k || typeof k.label !== "string" || !hex(k.account) || !hex(k.to) || !hex(k.data)) return undefined;
-    return { label: k.label.slice(0, 80), account: k.account, to: k.to, data: k.data, from: BigInt(k.from), saved: k.saved === undefined ? undefined : BigInt(k.saved),
+    return { label: k.label.slice(0, 80), account: k.account, to: k.to, data: k.data, from: BigInt(k.from),
       pq: k.pq ? { treasury, nonce: BigInt(k.pq.nonce), deadline: BigInt(k.pq.deadline) } : undefined };
   } catch { return undefined; }
 }
 
 /**
- * Why a kept lock cannot be one this page wrote, or "" if it can. The page signs for the live nonce
- * with a deadline one hour ahead, so a lock outside that is not waited on: it is offered for clearing.
+ * The latest deadline a lock's approval can really have, judged by the chain's own clock: the page signs
+ * for one hour past the latest block, so a kept lock that claims more was altered and is cut back to that.
+ * Gives the deadline to hold the lock to, or nothing if the lock's own stands. The device's clock is never used.
  */
-export function lockDoubt(o: OpenRequest, clock: bigint, liveNonce?: bigint): string {
-  const slack = 300n;
-  if (o.saved === undefined || o.saved > clock + slack) return "it does not say when it was saved, or says a time that has not come yet";
-  if (o.pq && o.pq.deadline > o.saved + 3600n + slack) return "its deadline is more than an hour after it was saved";
-  if (o.pq && liveNonce !== undefined && o.pq.nonce > liveNonce + 1n) return "its approval number is ahead of the treasury's";
-  return "";
+export function cappedDeadline(o: OpenRequest, chainTime: bigint): bigint | undefined {
+  return o.pq && o.pq.deadline > chainTime + 3600n + 300n ? chainTime + 3600n : undefined;
+}
+
+/** Whether a wallet error says the wallet already holds a request and so did not take this one (EIP-1193 code -32002). */
+export function walletBusy(codes: unknown[], text: string): boolean {
+  return codes.includes(-32002) || /already pending|request (is )?pending|pending request/i.test(text);
 }
 
 /**

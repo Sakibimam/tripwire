@@ -6,7 +6,7 @@ import deployed from "../../deployments/treasury-factory.json";
 import record from "../../deployments/treasury.json";
 import { addr, addrUrl, diana, nativeHash, pub, qor, txUrl } from "./chain";
 import { h, link, sectionHeading, type Child } from "./dom";
-import { assetLabel, baseUnits, callData, describeCall, cancelText, rejectedText, openState, storeLock, readLock, lockDoubt, loadedElsewhere, type OpenRequest, isCurrent, isPendingKey, keepOpen, requireReadBack, type PendingKey, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
+import { assetLabel, baseUnits, callData, describeCall, cancelText, rejectedText, openState, storeLock, readLock, cappedDeadline, walletBusy, loadedElsewhere, type OpenRequest, isCurrent, isPendingKey, keepOpen, requireReadBack, type PendingKey, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
 import { amount, configuration } from "./vault-model";
 
 const factory = deployed.TripwireTreasuryFactory.address as Hex;
@@ -187,10 +187,9 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   // The post-quantum approval the running action signed, if any, and a request left with the wallet that may still be carried out.
   let approval: OpenRequest["pq"];
   let left: OpenRequest | undefined;
-  // Why the lock cannot be trusted as this page's own, and whether Diana could not be read for it on the last try.
-  let doubt = "", trouble = false;
+  // Whether Diana could not be read for the lock on the last try, and whether its kept deadline was cut back to what the chain's clock allows.
+  let trouble = false, capped = false;
   let slot: string | undefined;
-  const clock = () => BigInt(Math.floor(Date.now() / 1000));
   class StillOpen extends Error {}
   // Counts drawings of the dashboard, so one that finishes late for an account no longer connected is dropped.
   let pass = 0;
@@ -279,16 +278,12 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       o.pq && settle("Void it with the post-quantum keys", async () => { await voidApprovals(o.pq!.treasury); await render(); }),
       !o.pq && settle("I rejected or closed that wallet window", async () => { if (left === o) settled(o, `${o.label}: you confirmed that the wallet window was rejected or closed. Press Refresh and check before starting again.`); await render(); }),
       settle("Check again", async () => { await checkOpen(o); await render(); }),
-      trouble && h("div", {}, `Diana could not be read to check this request. The page keeps retrying every few seconds${o.pq && clock() <= o.pq.deadline ? `; if that goes on, the lock can be cleared here after ${new Date(Number(o.pq.deadline) * 1000).toLocaleTimeString()} by this device's clock.` : "."}`),
-      doubt && h("div", {}, `This lock was kept in the browser, and ${doubt}, so this page cannot have written it as it stands and does not wait on it.`),
-      clearable(o) && h("div", {}, "Clearing the lock does not take any request back: if a wallet window is still open and is approved, it is still carried out. Reject or close it first. ",
-        settle("Clear this lock", async () => { if (left === o && clearable(o)) settled(o, `${o.label}: the lock was cleared by hand. Nothing was taken back. Press Refresh and check before starting again.`); await render(); }))));
+      trouble && h("div", {}, "Diana could not be read to check this request. The page keeps retrying every few seconds and stays locked until Diana answers: only the chain can say whether the approval is still usable."),
+      capped && h("div", {}, "The lock kept in this browser gave a deadline later than this page ever signs for, so it is held to one hour past Diana's latest block instead. Voiding the approval also releases it.")));
   }
-  // A lock may be cleared by hand only when it cannot be this page's own, or when Diana cannot be read and its deadline has passed by this device's clock.
-  const clearable = (o: OpenRequest) => !!doubt || (trouble && !!o.pq && clock() > o.pq.deadline);
   function leaveOpen(o: OpenRequest) {
     if (left) return; // the first request left with the wallet is the one being watched; a void for it shares its nonce
-    left = o; o.saved = clock(); doubt = ""; trouble = false;
+    left = o; trouble = false; capped = false;
     // Kept under the treasury on screen, so a deposit left with the wallet also locks the page after a reload.
     const t = o.pq?.treasury ?? rec?.treasury;
     slot = t && openKey(t);
@@ -297,7 +292,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   }
   function settled(o: OpenRequest, text: string) {
     if (left !== o) return;
-    left = undefined; doubt = ""; trouble = false;
+    left = undefined; trouble = false; capped = false;
     try { if (slot) localStorage.removeItem(slot); } catch { /* nothing kept */ }
     slot = undefined;
     drawOpen(text);
@@ -308,9 +303,14 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     try { [nonce, block] = o.pq ? await Promise.all([read<bigint>(o.pq.treasury, "nonce"), pub.getBlock()]) : [undefined, undefined]; }
     catch (e) { if (left === o && !seen) { trouble = true; drawOpen(); throw e; } }
     if (left !== o) return;
-    const was = trouble || doubt;
-    trouble = false; doubt = lockDoubt(o, clock(), nonce);
-    if (was || doubt) drawOpen();
+    const was = trouble, cut = block && cappedDeadline(o, block.timestamp);
+    trouble = false;
+    if (o.pq && cut !== undefined) {
+      // Kept at once, so a reload cannot push the deadline out again.
+      o.pq.deadline = cut; capped = true;
+      try { if (slot) localStorage.setItem(slot, storeLock(o)); } catch { /* the lock holds for this visit */ }
+    }
+    if (was || cut !== undefined) drawOpen();
     const state = openState(o, { nonce, time: block?.timestamp, seen: !!seen });
     if (state === "sent") settled(o, `${o.label}: the request left in the wallet was approved there and is on Diana (${seen}). Press Refresh and check the balances.`);
     if (state === "spent") settled(o, `${o.label}: its post-quantum approval can no longer be used. It was either carried out or voided; press Refresh and check the balances to see which.`);
@@ -334,10 +334,12 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   }
   /** Uses up the treasury's current nonce, so every approval signed for it, sent or not, stops working. */
   async function voidApprovals(t: Hex) {
-    if (left) { await checkOpen(left); if (!left) return; }
+    if (left) { await checkOpen(left).catch(() => {}); if (!left) return; }
     const proof = await signed(t, (n, d) => treasuryDigests.cancel(t, n, d));
     await act("Void unused approvals", t, encodeFunctionData({ abi, functionName: "cancelPQ", args: [proof] }), undefined, undefined, `Voiding every post-quantum approval signed so far for treasury ${t} that has not been used. Nothing is paid.`);
-    if (left) await checkOpen(left);
+    // The void was accepted on chain for the treasury's live nonce, so no approval signed before it can run, whatever nonce a kept lock claims.
+    const o = left;
+    if (o?.pq && o.pq.treasury.toLowerCase() === t.toLowerCase()) settled(o, `${o.label}: its post-quantum approval was voided and can no longer be carried out.`);
   }
   function saveFile(file: Record_ | undefined = rec, suffix = "") {
     if (!file?.pqSeed) throw new Error("Load your backup file first.");
@@ -412,8 +414,15 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       }
       if (/authori[sz]ation window|insufficient funds/i.test(e instanceof Error ? `${e.message} ${(e as { details?: string }).details ?? ""}` : "")) throw e;
       clearTimeout(stalled);
-      // With an earlier request still held by the wallet, an error here means the wallet did not take this one: QoreX holds one request at a time.
-      if (left) throw new Error(`${label}: the wallet did not take this request, most likely because the earlier wallet window is still open. Reject or close that window, then press the button again. Nothing was handed to the wallet, so there is nothing to wait for. (${reason(e)})`);
+      if (left) {
+        // The earlier request's lock stays and keeps watching the treasury, so this one needs no watch of its own. Only the wallet's
+        // own "a request is already pending" answer is taken to mean it was not handed over; QoreX's real answer here named no cause.
+        const codes: unknown[] = []; if (e instanceof BaseError) e.walk((x) => { codes.push((x as { code?: unknown }).code); return false; });
+        const raw = e instanceof Error ? `${e.message} ${(e as { details?: string }).details ?? ""}` : String(e);
+        throw new Error(walletBusy(codes, raw)
+          ? `${label}: the wallet did not take this request, because it is still holding an earlier one. Reject or close that wallet window, then press the button again. (${reason(e)})`
+          : `${label}: the wallet reported an error, and it may or may not have taken this request. QoreX holds one request at a time, so if the earlier wallet window is still open that is the likely cause: reject or close it, and if QoreX then shows no other request, press the button again. If QoreX does show this request, approving it there still sends it. The page stays locked and keeps checking the treasury either way. (${reason(e)})`);
+      }
       say(`${label}: the wallet reported an error, but the request may still be waiting in QoreX, and it is sent if you approve it there. Do not click the button again. `, false,
         h("span", {}, `This page is watching Diana for the transaction. To give up, reject the request in QoreX first. (${reason(e)}) `), stopButton());
       return Promise.race([onChain, new Promise<never>((_, reject) => setTimeout(() => reject(new StillOpen(
@@ -564,7 +573,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     if (!left) try {
       // A request left with the wallet before a reload still locks the page.
       const kept = readLock(localStorage.getItem(openKey(t)), t);
-      if (kept) { left = kept; slot = openKey(t); trouble = false; doubt = lockDoubt(kept, clock()); drawOpen(); void watchOpen(kept); }
+      if (kept) { left = kept; slot = openKey(t); trouble = false; capped = false; drawOpen(); void watchOpen(kept); }
       else localStorage.removeItem(openKey(t));
     } catch { /* nothing kept */ }
     const assets = all.filter((x): x is Asset => !("unreadable" in x)), unreadable = all.filter((x) => "unreadable" in x).map((x) => x.token);

@@ -109,20 +109,22 @@ wording and the unknown-call label all behaved as described. One transaction, st
 `0xdc9c567d449544c8c285ccb1cfdc605faedee46601751b42ca343d15bc1043b9`, which moved the treasury's
 nonce from 28 to 29. One finding: QoreX holds one request at a time, so pressing "Void it" while
 the earlier window was still open was answered with "An unknown RPC error occurred.", and the
-page wrongly said the void might be waiting in QoreX. The page now says the wallet did not take
-the request, most likely because the earlier window is still open, and to reject or close that
-window and press the button again; it does not wait for a void that was never handed over.
+page wrongly said the void might be waiting in QoreX. That error names no cause, so the page now
+says the wallet may or may not have taken the request, that an earlier window still open is the
+likely cause, and to reject or close it and press the button again if QoreX shows no other
+request. It says the wallet did not take the request only when the wallet answers that one is
+already pending. Either way the earlier lock stays and keeps checking the treasury.
 Not walked: approving the earlier window after the void, since it had to be rejected first. The
 earlier call was replayed against Diana instead: it would have passed before the void and fails
 after it.
 
 A further review with a stand-in wallet led to three changes to the lock, not walked with QoreX:
 
-- A lock kept in the browser is checked when it is read back. One whose deadline is more than an
-  hour after it was saved, or whose approval number is ahead of the treasury's, cannot have been
-  written by the page; it is shown as such and can be cleared by hand, with a warning that an
-  open wallet window could still act.
-- When Diana cannot be read to check a locked request, the page says it is retrying. The lock
-  can then be cleared by hand only once the approval's deadline has passed by the device's clock.
+- A lock is never cleared by hand while its approval could still be carried out, and the
+  device's clock plays no part. A kept lock that gives a deadline later than the page signs for is
+  held to one hour past Diana's latest block. A void accepted on chain releases a lock whatever
+  approval number it gives.
+- When Diana cannot be read to check a locked request, the page says it is retrying and stays
+  locked until Diana answers.
 - A deposit left with the wallet is kept across a reload too, so a second deposit cannot be
   started while the first window may still be open.
