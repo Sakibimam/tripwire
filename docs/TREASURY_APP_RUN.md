@@ -89,7 +89,7 @@ owner being changed behind the page's back before a deposit, "Stop showing" on a
 token, and an account switch during the page's own steps before QoreX opens.
 
 After the fourth walk a review of the page with a stand-in wallet (not QoreX) led to four more
-changes, none of which has been walked with QoreX:
+changes. The fifth walk below went through them with QoreX:
 
 - "Stop waiting" no longer unlocks the page. A request handed to the wallet cannot be taken back,
   and one that carries a post-quantum approval can be carried out by anyone for an hour. The page
@@ -102,3 +102,27 @@ changes, none of which has been walked with QoreX:
   that is still open would carry out the action.
 - A call the page cannot decode is labelled unknown and possibly irreversible; `permit`,
   `transferOwnership` and `renounceOwnership` are described in words.
+
+The fifth walk, of those four changes with QoreX: the lock after "Stop waiting", the lock after a
+reload, a second action sending nothing, the other-account warning and its tick, the rejection
+wording and the unknown-call label all behaved as described. One transaction, status 1: the void,
+`0xdc9c567d449544c8c285ccb1cfdc605faedee46601751b42ca343d15bc1043b9`, which moved the treasury's
+nonce from 28 to 29. One finding: QoreX holds one request at a time, so pressing "Void it" while
+the earlier window was still open was answered with "An unknown RPC error occurred.", and the
+page wrongly said the void might be waiting in QoreX. The page now says the wallet did not take
+the request, most likely because the earlier window is still open, and to reject or close that
+window and press the button again; it does not wait for a void that was never handed over.
+Not walked: approving the earlier window after the void, since it had to be rejected first. The
+earlier call was replayed against Diana instead: it would have passed before the void and fails
+after it.
+
+A further review with a stand-in wallet led to three changes to the lock, not walked with QoreX:
+
+- A lock kept in the browser is checked when it is read back. One whose deadline is more than an
+  hour after it was saved, or whose approval number is ahead of the treasury's, cannot have been
+  written by the page; it is shown as such and can be cleared by hand, with a warning that an
+  open wallet window could still act.
+- When Diana cannot be read to check a locked request, the page says it is retrying. The lock
+  can then be cleared by hand only once the approval's deadline has passed by the device's clock.
+- A deposit left with the wallet is kept across a reload too, so a second deposit cannot be
+  started while the first window may still be open.

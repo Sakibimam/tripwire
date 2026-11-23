@@ -162,7 +162,36 @@ export const rejectedText = (label: string) =>
  * A request the page handed to the wallet and then stopped waiting for. The page cannot take it
  * back, so it stays locked until the request can no longer be carried out.
  */
-export type OpenRequest = { label: string; account: Hex; to: Hex; data: Hex; from: bigint; pq?: { treasury: Hex; nonce: bigint; deadline: bigint } };
+export type OpenRequest = { label: string; account: Hex; to: Hex; data: Hex; from: bigint; pq?: { treasury: Hex; nonce: bigint; deadline: bigint }; saved?: bigint };
+
+/** A lock as kept in the browser between visits. */
+export function storeLock(o: OpenRequest): string {
+  return JSON.stringify({ label: o.label, account: o.account, to: o.to, data: o.data, from: String(o.from), saved: o.saved === undefined ? undefined : String(o.saved),
+    pq: o.pq && { treasury: o.pq.treasury, nonce: String(o.pq.nonce), deadline: String(o.pq.deadline) } });
+}
+
+/** Reads a kept lock back for the given treasury. Text that is not a lock gives nothing. */
+export function readLock(text: string | null, treasury: Hex): OpenRequest | undefined {
+  try {
+    const k = JSON.parse(text ?? "null");
+    const hex = (x: unknown) => typeof x === "string" && /^0x[0-9a-fA-F]*$/.test(x);
+    if (!k || typeof k.label !== "string" || !hex(k.account) || !hex(k.to) || !hex(k.data)) return undefined;
+    return { label: k.label.slice(0, 80), account: k.account, to: k.to, data: k.data, from: BigInt(k.from), saved: k.saved === undefined ? undefined : BigInt(k.saved),
+      pq: k.pq ? { treasury, nonce: BigInt(k.pq.nonce), deadline: BigInt(k.pq.deadline) } : undefined };
+  } catch { return undefined; }
+}
+
+/**
+ * Why a kept lock cannot be one this page wrote, or "" if it can. The page signs for the live nonce
+ * with a deadline one hour ahead, so a lock outside that is not waited on: it is offered for clearing.
+ */
+export function lockDoubt(o: OpenRequest, clock: bigint, liveNonce?: bigint): string {
+  const slack = 300n;
+  if (o.saved === undefined || o.saved > clock + slack) return "it does not say when it was saved, or says a time that has not come yet";
+  if (o.pq && o.pq.deadline > o.saved + 3600n + slack) return "its deadline is more than an hour after it was saved";
+  if (o.pq && liveNonce !== undefined && o.pq.nonce > liveNonce + 1n) return "its approval number is ahead of the treasury's";
+  return "";
+}
 
 /**
  * Whether a request left with the wallet can still be carried out. One carrying a post-quantum
