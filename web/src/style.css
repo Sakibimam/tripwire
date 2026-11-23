@@ -273,3 +273,5 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
 @media (max-width: 400px) { .top-links { gap: 10px; } .top-links a { font-size: 13px; } .top .brand { font-size: 17px; gap: 6px; } .top .brand img { width: 24px; height: 24px; } }
 
 #own-treasury .result:empty { display: none; }
+#own-treasury select { width: 100%; min-width: 0; border: 1px solid #b7b1a5; border-radius: 4px; padding: 11px 12px; font: 13px/1.4 var(--mono); background: var(--surface); color: var(--text); }
+#own-treasury .treasury-actions .card code { overflow-wrap: anywhere; font-size: 12px; }

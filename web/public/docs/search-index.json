@@ -510,6 +510,10 @@
         "title": "Alarm levels: production and rehearsal"
       },
       {
+        "id": "app",
+        "title": "Using it from the web app"
+      },
+      {
         "id": "limits",
         "title": "What it does not do"
       }
