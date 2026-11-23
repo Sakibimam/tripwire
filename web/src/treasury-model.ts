@@ -141,3 +141,8 @@ export function requireReadBack(p: PendingKey) {
 
 /** On an account switch an open treasury stays open, whichever way the switch goes; a draft that was never created does not. */
 export const keepOpen = (rec: { treasury?: string } | undefined, account: Hex | undefined) => !!rec?.treasury && !!account;
+
+/** What the page says when an account or network change ends an action, before or after the wallet was given the request. */
+export const cancelText = (walletHasRequest: boolean) => walletHasRequest
+  ? "Cancelled: the wallet's account or network changed while the wallet was waiting for your approval. If a QoreX window for this request is still open, reject or close it there: it was made for the previous account. Then press Refresh and check before starting again."
+  : "Cancelled: the wallet's account or network changed while this was in progress. Nothing was sent. Check the page, which now shows the account connected, and start again.";

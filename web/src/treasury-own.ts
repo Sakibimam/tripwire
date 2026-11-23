@@ -6,7 +6,7 @@ import deployed from "../../deployments/treasury-factory.json";
 import record from "../../deployments/treasury.json";
 import { addr, addrUrl, diana, nativeHash, pub, qor, txUrl } from "./chain";
 import { h, link, sectionHeading, type Child } from "./dom";
-import { assetLabel, baseUnits, callData, describeCall, isCurrent, isPendingKey, keepOpen, requireReadBack, type PendingKey, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
+import { assetLabel, baseUnits, callData, describeCall, cancelText, isCurrent, isPendingKey, keepOpen, requireReadBack, type PendingKey, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
 import { amount, configuration } from "./vault-model";
 
 const factory = deployed.TripwireTreasuryFactory.address as Hex;
@@ -184,8 +184,12 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   // before it signs or before the wallet opens.
   let began: View | undefined;
   const stillLive = () => {
-    if (began && !isCurrent(began, now())) throw new Error("Cancelled: the wallet's account or network changed while this was in progress. Nothing was sent. Check the page, which now shows the account connected, and start again.");
+    if (began && !isCurrent(began, now())) throw new Error(cancelText(false));
   };
+  // Called when the account or network changes, so an action waiting on the wallet ends at once.
+  let cancelWaiting = () => {};
+  // A cancel notice must survive the redraw for the account change that caused it.
+  let keepLog = false;
   // What the owner last typed in the dashboard, kept across the redraw after each action.
   let typed: Record<string, string> = {};
   const hashOf = (seed: Hex) => keccak256(mldsa87.keygen(hexToBytes(seed)).publicKey);
@@ -228,14 +232,18 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   // While an action runs, what was typed is what is being signed, so the fields are frozen until it ends.
   function lockForm(): () => void {
     const live = [...element.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")].filter((el) => !el.disabled && !settings.includes(el as HTMLInputElement) && el !== saved);
+    // Buttons too, so nothing looks clickable while clicks are being ignored. The log's own buttons (Stop waiting) stay.
+    const buttons = [...element.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled && !out.contains(b));
+    for (const b of buttons) b.disabled = true;
     for (const el of live) el.disabled = true;
-    return () => { for (const el of live) el.disabled = false; };
+    return () => { for (const el of [...live, ...buttons]) el.disabled = false; };
   }
   const guard = (f: () => Promise<void>) => async () => {
     if (running) return;
     running = true; began = now(); validate();
     const unlock = lockForm();
-    try { await f(); } catch (e) { say(reason(e, unit)); }
+    keepLog = false;
+    try { await f(); } catch (e) { const text = reason(e, unit); keepLog = text.startsWith("Cancelled:"); say(text); }
     finally { running = false; began = undefined; unit = qor; unlock(); validate(); }
   };
   function saveFile(file: Record_ | undefined = rec, suffix = "") {
@@ -290,7 +298,15 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     })();
     const rejected = (e: unknown) => { let code: unknown; if (e instanceof BaseError) e.walk((x) => { code ??= (x as { code?: unknown }).code; return code === 4001; }); return code === 4001 || /user (rejected|denied)/i.test(e instanceof Error ? e.message : ""); };
     stillLive(); // last check before the wallet opens; nothing is awaited between here and the request
+    // From here the wallet has the request. If the account or network changes, the page stops at once and says why,
+    // whatever the wallet then answers: some wallets answer a switch with a rejection and leave their window open.
+    const switched = new Promise<never>((_, reject) => { cancelWaiting = () => reject(new Error(cancelText(true))); });
+    switched.catch(() => {});
     const sending = wallet.sendTransaction({ to, data, value, gas }).catch(async (e) => {
+      if (over) throw e; // the action already ended, by a cancel or by the transaction being seen on chain
+      // A wallet can answer an account switch with a rejection before it tells the page about the switch, so ask it.
+      const live = await (getWallet().provider as { request?: (a: { method: string }) => Promise<readonly Hex[]> } | undefined)?.request?.({ method: "eth_accounts" }).catch(() => undefined);
+      if ((began && !isCurrent(began, now())) || (live && live[0]?.toLowerCase() !== account.toLowerCase())) throw new Error(cancelText(true));
       if (rejected(e)) throw new Error(`${label}: rejected in the wallet. Nothing was sent.`);
       if (/authori[sz]ation window|insufficient funds/i.test(e instanceof Error ? `${e.message} ${(e as { details?: string }).details ?? ""}` : "")) throw e;
       clearTimeout(stalled);
@@ -300,8 +316,8 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
         `${label}: not seen on Diana after three minutes. If a request is still waiting in QoreX, reject it there. Press Refresh and check the balances before trying again.`)), 180_000))]);
     });
     let hash: Hex;
-    try { hash = await Promise.race([sending, onChain, stopped]); }
-    finally { clearTimeout(stalled); over = true; sending.catch(() => {}); }
+    try { hash = await Promise.race([sending, onChain, stopped, switched]); }
+    finally { clearTimeout(stalled); over = true; cancelWaiting = () => {}; sending.catch(() => {}); }
     say(`${label}: sent, waiting for the receipt.`, true);
     const receipt = await pub.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") throw new Error(`${label}: refused on chain.`);
@@ -589,7 +605,10 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
             keys.set(p.hash.toLowerCase(), p.seed); confirmed.add(p.hash.toLowerCase()); added.add(p.hash.toLowerCase());
             pending = undefined;
           }, true, !pending.readBack),
-          pending && button("Discard the new key", async () => { pending = undefined; }),
+          pending && button("Discard the new key", async () => {
+            const gone = pending!.hash; pending = undefined;
+            say(`The new key ${short(gone)} was discarded. Nothing was enrolled. Its backup file is of no use and can be deleted.`, true);
+          }),
           field("Keys that must sign", count),
           button("Set how many must sign", async () => {
             if (!/^\d{1,2}$/.test(count.value)) throw new Error("Enter a whole number of keys.");
@@ -690,6 +709,9 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   void sizeWindow().catch(() => windowNote.replaceChildren("Open an EVM window in QoreX large enough for every transaction you plan to send: QoreX counts each one's maximum fee, plus any QOR it sends, against the window."));
   return { element, refresh: async () => {
     pass++; // whatever is still being drawn was for the previous account
+    if (!keepLog) out.replaceChildren(); // receipts and notes in the log were for the previous account
+    keepLog = false;
+    cancelWaiting();
     const account = getWallet().account;
     if (account) connectBtn.textContent = `${account.slice(0, 6)}…${account.slice(-4)}`;
     if (keepOpen(rec, account)) {

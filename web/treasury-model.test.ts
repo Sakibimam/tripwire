@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NATIVE, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, isPendingKey, keepOpen, requireReadBack, type Asset, type PendingKey } from "./src/treasury-model";
+import { NATIVE, cancelText, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, isPendingKey, keepOpen, requireReadBack, type Asset, type PendingKey } from "./src/treasury-model";
 
 const A = "0x1111111111111111111111111111111111111111" as const, B = "0x2222222222222222222222222222222222222222" as const, T = "0x3333333333333333333333333333333333333333" as const;
 const k1 = `0x${"01".repeat(32)}` as const, k2 = `0x${"02".repeat(32)}` as const;
@@ -101,4 +101,10 @@ test("an account switch keeps an open treasury in both directions and drops an u
   assert.equal(keepOpen({}, B), false);
   assert.equal(keepOpen(undefined, A), false);
   assert.equal(keepOpen({ treasury: T }, undefined), false);
+});
+
+test("a cancel after the wallet was given the request says so and points at the leftover wallet window", () => {
+  assert.match(cancelText(false), /^Cancelled: .*Nothing was sent/);
+  assert.match(cancelText(true), /^Cancelled: .*still open, reject or close it there/);
+  assert.doesNotMatch(cancelText(true), /rejected in the wallet/);
 });
