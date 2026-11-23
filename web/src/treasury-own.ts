@@ -153,6 +153,8 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   let rec: Record_ | undefined, downloaded = false, running = false, unit: (v: bigint) => string = qor, chosen: Hex = NATIVE;
   // Seeds of the post-quantum keys loaded for the open treasury, by key hash. Memory only.
   const keys = new Map<string, Hex>();
+  // What the owner last typed in the dashboard, kept across the redraw after each action.
+  let typed: Record<string, string> = {};
   const hashOf = (seed: Hex) => keccak256(mldsa87.keygen(hexToBytes(seed)).publicKey);
   const out = h("div", { class: "log", role: "status", "aria-live": "polite" });
   const walletOut = h("div", { role: "status", "aria-live": "polite" });
@@ -221,21 +223,47 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     const padded = estimate === undefined ? gasCeiling : estimate * 3n / 2n + 50_000n;
     const gas = padded < gasCeiling ? padded : gasCeiling;
     const wallet = createWalletClient({ account, chain: diana, transport: custom(provider) });
-    let stop = () => {};
-    const stopped = new Promise<never>((_, reject) => { stop = () => reject(new Error(`${label}: stopped waiting for the wallet. If you approve it there later it is still sent; press Refresh to see the result.`)); });
+    let stop = () => {}, over = false;
+    const stopped = new Promise<never>((_, reject) => { stop = () => reject(new Error(`${label}: stopped waiting. If it is approved in the wallet later it is still sent, so press Refresh and check before trying again.`)); });
     say(`${label}: approve it in your wallet. `, true,
       h("span", {}, `QoreX cannot name Tripwire's contracts, so it shows an "Unknown contract call" to ${to}, and it may ask you to approve twice. It counts up to about ${qor(windowCharge(gas, price) + (value ?? 0n))} against your EVM window.`));
+    const stopButton = () => h("button", { class: "ghost", onclick: () => stop() }, "Stop waiting");
     const stalled = setTimeout(() => out.append(h("div", { class: "result info" },
-      "Still waiting for the wallet. If QoreX locked itself, open it, enter your password, reconnect, and approve the request waiting there. ",
-      h("button", { class: "ghost", onclick: () => stop() }, "Stop waiting"))), 20_000);
+      "Still waiting for the wallet. If QoreX locked itself, open it, enter your password, reconnect, and approve the request if one is waiting there. If QoreX shows no pending request, press Stop waiting and click the button again. ", stopButton())), 20_000);
+    // A wallet can report an error, or never answer, and still send the request once it is approved.
+    // So the chain is watched for this exact transaction, and only a clear rejection counts as "not sent".
+    const from = await pub.getBlockNumber();
+    const onChain = (async () => {
+      for (let next = from; !over;) {
+        const latest = await pub.getBlockNumber().catch(() => next - 1n);
+        for (; next <= latest && !over; next++) {
+          const block = await pub.getBlock({ blockNumber: next, includeTransactions: true }).catch(() => undefined);
+          if (!block) break;
+          const hit = block.transactions.find((x) => x.from.toLowerCase() === account.toLowerCase() && x.to?.toLowerCase() === to.toLowerCase() && x.input.toLowerCase() === data.toLowerCase());
+          if (hit) return hit.hash;
+        }
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      return new Promise<Hex>(() => {});
+    })();
+    const rejected = (e: unknown) => { let code: unknown; if (e instanceof BaseError) e.walk((x) => { code ??= (x as { code?: unknown }).code; return code === 4001; }); return code === 4001 || /user (rejected|denied)/i.test(e instanceof Error ? e.message : ""); };
+    const sending = wallet.sendTransaction({ to, data, value, gas }).catch(async (e) => {
+      if (rejected(e)) throw new Error(`${label}: rejected in the wallet. Nothing was sent.`);
+      if (/authori[sz]ation window|insufficient funds/i.test(e instanceof Error ? `${e.message} ${(e as { details?: string }).details ?? ""}` : "")) throw e;
+      clearTimeout(stalled);
+      say(`${label}: the wallet reported an error, but the request may still be waiting in QoreX, and it is sent if you approve it there. Do not click the button again. `, false,
+        h("span", {}, `This page is watching Diana for the transaction. To give up, reject the request in QoreX first. (${reason(e)}) `), stopButton());
+      return Promise.race([onChain, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(
+        `${label}: not seen on Diana after three minutes. If a request is still waiting in QoreX, reject it there. Press Refresh and check the balances before trying again.`)), 180_000))]);
+    });
     let hash: Hex;
-    try { hash = await Promise.race([wallet.sendTransaction({ to, data, value, gas }), stopped]); }
-    finally { clearTimeout(stalled); }
+    try { hash = await Promise.race([sending, onChain, stopped]); }
+    finally { clearTimeout(stalled); over = true; sending.catch(() => {}); }
     say(`${label}: sent, waiting for the receipt.`, true);
     const receipt = await pub.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") throw new Error(`${label}: refused on chain.`);
     const native = await nativeHash(hash);
-    say(`${label}: accepted on chain. `, true, native && link(txUrl(native), "Open receipt (select Testnet)"), h("div", { class: "note mono" }, hash));
+    say(`${label}: accepted on chain. `, true, native && link(txUrl(native), "Open receipt"), native && " The explorer opens on Mainnet and says \"Transaction not found\" until you choose Testnet at its top. ", h("div", { class: "note mono" }, hash));
     return receipt;
   }
   /**
@@ -311,7 +339,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
 
   another.onclick = guard(async () => {
     try { localStorage.removeItem(storageKey()); } catch { /* nothing was stored */ }
-    rec = undefined; keys.clear(); chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
+    rec = undefined; keys.clear(); typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
     settings.forEach((el) => el.disabled = false);
     say("Ready for a new treasury. The one you had open is untouched on Diana; its backup file opens it again below.", true);
   });
@@ -373,11 +401,16 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     const cur = assets.find((x) => x.token.toLowerCase() === chosen.toLowerCase())!;
     const loaded = enrolled.filter((k) => keys.has(k.toLowerCase())).length;
     const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
-    const to = input("treasury-to", "", { placeholder: "0x…", spellcheck: "false" }), value = input("treasury-amount", cur.token === NATIVE ? "0.1" : "1", { inputmode: "decimal" });
-    const newCap = input("treasury-newcap", formatUnits(cur.set, cur.decimals), { inputmode: "decimal" }), who = input("treasury-guardian", "", { placeholder: "0x… (empty removes the guardian)", spellcheck: "false" });
-    const top = input("treasury-topup", "1", { inputmode: "decimal" });
-    const tokenAt = input("treasury-token", "", { placeholder: "0x… token contract", spellcheck: "false" });
-    const newOwner = input("treasury-newowner", "", { placeholder: "0x… new owner account", spellcheck: "false" });
+    const keep = (id: string, initial: string, attrs: Record<string, unknown> = {}) => {
+      const el = input(id, typed[`${t}${id}`] ?? initial, attrs);
+      el.addEventListener("input", () => { typed[`${t}${id}`] = el.value; });
+      return el;
+    };
+    const to = keep("treasury-to", "", { placeholder: "0x…", spellcheck: "false" }), value = keep("treasury-amount", cur.token === NATIVE ? "0.1" : "1", { inputmode: "decimal" });
+    const newCap = input("treasury-newcap", formatUnits(cur.set, cur.decimals), { inputmode: "decimal" }), who = keep("treasury-guardian", "", { placeholder: "0x… (empty removes the guardian)", spellcheck: "false" });
+    const top = keep("treasury-topup", "1", { inputmode: "decimal" });
+    const tokenAt = keep("treasury-token", "", { placeholder: "0x… token contract", spellcheck: "false" });
+    const newOwner = keep("treasury-newowner", "", { placeholder: "0x… new owner account", spellcheck: "false" });
     const count = input("treasury-threshold", String(needed), { inputmode: "numeric" });
     const pick = h("select", { id: "treasury-asset" }, ...assets.map((x) => h("option", { value: x.token, selected: x === cur }, x.symbol)));
     pick.onchange = guard(async () => { chosen = pick.value as Hex; await render(); });
@@ -540,7 +573,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   validate();
   void sizeWindow().catch(() => windowNote.replaceChildren("Open an EVM window in QoreX large enough for every transaction you plan to send: QoreX counts each one's maximum fee, plus any QOR it sends, against the window."));
   return { element, refresh: async () => {
-    rec = undefined; keys.clear(); chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
+    rec = undefined; keys.clear(); typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
     settings.forEach((el) => el.disabled = false);
     const account = getWallet().account;
     if (account) connectBtn.textContent = `${account.slice(0, 6)}…${account.slice(-4)}`;
