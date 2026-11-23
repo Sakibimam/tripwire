@@ -128,6 +128,12 @@ showing what the current factory accepts and refuses. Not covered: no recovery i
 creation, and the token and staking contracts in the record are test stand-ins. The treasury had
 an independent attack review during development and no formal audit.
 
+The web app creates a treasury and operates it: QOR and tokens with a limit each, more post-quantum
+keys with a threshold, replacing a lost key, and replacing the owner from any account.
+[docs/TREASURY_APP_RUN.md](docs/TREASURY_APP_RUN.md) lists 14 transactions sent from the page and 3 refusals it
+stopped before sending, with a stand-in wallet and a stand-in token. The page does not send calls
+to other contracts, and it signs only with keys loaded into one browser.
+
 ## Live on the Diana testnet (chain 9800)
 
 | Contract | Address |

@@ -1,0 +1,44 @@
+# The treasury operated from the web app
+
+Tokens, several post-quantum keys, replacing a lost key and replacing the owner, each done from
+the treasury section of the web app against Diana (chain 9800). One treasury,
+`0xb46DAA2b543cF2AeD3b1949965685930a9a12FA0`, created through the current factory
+`0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0` on the canonical registry.
+
+How it was driven: a browser running the built app, with the build account
+`0x326d18aA814546447f66fDaDce9013Ca3034aE50` behind a scripted stand-in for a wallet. It was not
+the QoreX extension. Every accepted row is a real Diana transaction whose receipt was read back
+with status 1. Every refused row was stopped by the page's simulation before anything was sent.
+
+The token is `0x380b9b8428e143457befe3343892d28fa922a87a`, a stand-in deployed for Tripwire's
+record: anyone can mint it and it is worth nothing. It is not a real Diana asset. The "other
+account" in the owner rows is `0x550feA057AbbcDfaD41bD29576E61bA42819B2bd`, which never sent
+anything; both owner changes were sent by the build account, the second one while it was not
+the owner.
+
+The explorer opens on Mainnet; choose Testnet at its top to see a receipt.
+
+| Step | Result | Transaction or the page's message |
+|---|---|---|
+| Create the treasury through the factory (limit 0.2 QOR a day, 0.3 QOR deposited) | accepted | [0x00d9b4c1…](https://explore.qore.network/tx/408245C0E73D8CC34521C38FB269E4BB90F07BFB1AD0DEAB601E01F592749CF0) `0x00d9b4c1f03abd6850fe2ba279a98d8436520796f97adeebd30d30ba3dcf7c99` |
+| Mint 100 stand-in tokens to the treasury | accepted | [0x65195cfc…](https://explore.qore.network/tx/78850B27744E94D8B547B6435E44A17DFCCED46B35F71F3806C8AB5FA7020B37) `0x65195cfc598fb2fc9318a11ffaf272b641b425ff7ef32b0dc389c840b1d681b3` |
+| Set the stand-in token's everyday limit to 5 with the post-quantum key | accepted | [0x40257150…](https://explore.qore.network/tx/0B70D842B668C09AFE3919012D8C333D862E470257F06BF9F105AB23D67C8B27) `0x402571507db4c581f722f2b530cc60f00bd7f9f512411f2c7bc8d44fa4197a77` |
+| Pay 2 tokens with the everyday key | accepted | [0xecc4ac78…](https://explore.qore.network/tx/999DF437597D06D4969FAEDACA3AB86718D5210C2C2E7A0C08E17063613C07C4) `0xecc4ac78e092557aba9cbcf29936c069f9cbd0972c8640f24e85a6e5403465a6` |
+| Pay 4 more tokens with the everyday key (3 left of the limit) | refused in the page, nothing sent | OverCap: above what the everyday key may still spend this period (asked 4 TEST, 3 TEST left) |
+| Pay 10 tokens with the post-quantum key | accepted | [0x5392ca64…](https://explore.qore.network/tx/679A66B9A212EC3D276049BA80ABB0B57A53AAA6EBCC195E812CDD56B7FDD227) `0x5392ca64f1d64e578973d38e0ed7b096e70af51f7a20a92895a530fda5ca6fb4` |
+| Add a second post-quantum key | accepted | [0xaad5d414…](https://explore.qore.network/tx/0D04E522F6975307AC6DDB72E17A70D429512BD6A5A4F0B79B15127636FDB7D6) `0xaad5d414d4e2d93f4a3845d763cd75eda21baefe5570d7177a77795f3fde4b9e` |
+| Require 2 of 2 keys | accepted | [0x54b01a97…](https://explore.qore.network/tx/93558C32EC443D5AA0BEE6E47D245E1209FC010ABEC0C8B6511C08AAF54B8911) `0x54b01a97c057f49c5a2218cadbbf052466d6cb3c30934e95edc794a4856dd136` |
+| Pay 0.05 QOR signed by both keys | accepted | [0xb305b1d6…](https://explore.qore.network/tx/B7DE6C00DC875B99A0B97A59CB9818C63B9B0A6EAD9A12FB101FE27949D21FCB) `0xb305b1d6c203870631c083edeb32211ddfcab1f1b0f5a630d2335fa72dfbd395` |
+| Pay 0.05 QOR with only one of the two keys loaded | refused in the page, nothing sent | This treasury needs 2 post-quantum keys to sign and 1 is loaded. Load the other keys' backup files below. |
+| Go back to 1 of 2 keys, signed by both | accepted | [0x35fd7e22…](https://explore.qore.network/tx/C831E9C3A3AF5B0419CA8638EDB35E070458BC03979B8EFC6E55713AE36AF70E) `0x35fd7e22f7cc9b5cfb88845d6f6bac8ea68b74ab927f290b7e02f30be7b9065e` |
+| Treat the first key as lost: open with the second key alone and remove the first | accepted | [0x0738c69f…](https://explore.qore.network/tx/D1A6BEF7FCC85E2D67D9C02B8C0067A4C5B5A93FAD33B080DBC43E1D2ADAAF53) `0x0738c69fe8442e12618cd7f3eaaef4a36bb4c787772ecaef513a960a9c3ed33a` |
+| Add a replacement key | accepted | [0xc21c75bc…](https://explore.qore.network/tx/796C69E2A0E2FD3326F6AD39CC23A6777DFDDF155A3C34F4703F03166550827D) `0xc21c75bc029ec0335c6a57dd9c6b1e1cdbada6d3dcbb5d364560778f811daa4b` |
+| Open the treasury with the removed key's backup file | refused in the page, nothing sent | That file's post-quantum key is not enrolled in the treasury. It may have been removed; open the treasury with a key that is still enrolled. |
+| Replace the owner with another account, by post-quantum signature | accepted | [0x867959a1…](https://explore.qore.network/tx/757D32172F26D91C4930AF79AB7E0F1BFAD690903C4E8EA2DD52738A99E0D794) `0x867959a1bb653926270c137b4f5a89f5d36f9fde911adcaebe76a30839cd7476` |
+| From an account that is no longer the owner, replace the owner again | accepted | [0x73d206d1…](https://explore.qore.network/tx/339F2E4A1B6E79545CF92E1073737D99049384F2C5203C0352FD980BB2CDFDF5) `0x73d206d17062110e49ded50ea7bcf7180ecd0d1c90e445b23ab72ba0ab6a6f9e` |
+| Pay 0.01 QOR with the restored owner's everyday key | accepted | [0x13f171da…](https://explore.qore.network/tx/79C339F2AB64C42E0167F04FE69FC8579E9D6DFC4AD476AD02ABACDDE2A50DCF) `0x13f171da8a41294d0626e6317c83ca57c5d039ebd1a9e64ee01d5aed3f423835` |
+
+14 accepted, 3 refused.
+
+Not shown here: a token other than the stand-in, more than two keys signing together, keys held
+in different browsers, and the QoreX extension itself.
