@@ -91,7 +91,33 @@ contract TripwireTreasuryTest is Base {
     }
 
     function _auth(bytes32 digest) internal view returns (TripwireTreasury.PqAuth memory) {
-        return TripwireTreasury.PqAuth(deadline, pqKey, _sig(pqKey, digest));
+        return _authWith(pqKey, digest);
+    }
+
+    function _authWith(bytes memory key, bytes32 digest) internal view returns (TripwireTreasury.PqAuth memory a) {
+        a.deadline = deadline;
+        a.pubkeys = new bytes[](1);
+        a.sigs = new bytes[](1);
+        a.pubkeys[0] = key;
+        a.sigs[0] = _sig(key, digest);
+    }
+
+    /// Both test keys, in ascending hash order.
+    function _authBoth(bytes32 digest) internal view returns (TripwireTreasury.PqAuth memory a) {
+        (bytes memory lo, bytes memory hi) =
+            keccak256(pqKey) < keccak256(otherPqKey) ? (pqKey, otherPqKey) : (otherPqKey, pqKey);
+        a.deadline = deadline;
+        a.pubkeys = new bytes[](2);
+        a.sigs = new bytes[](2);
+        a.pubkeys[0] = lo;
+        a.sigs[0] = _sig(lo, digest);
+        a.pubkeys[1] = hi;
+        a.sigs[1] = _sig(hi, digest);
+    }
+
+    function _addOtherKey() internal {
+        bytes32 h = keccak256(otherPqKey);
+        t.addKeyPQ(otherPqKey, _sig(otherPqKey, t.enrollDigest(h)), _auth(t.addKeyDigest(h, t.nonce(), deadline)));
     }
 
     function _setCap(address asset, uint128 normal, uint128 drill) internal {
@@ -199,9 +225,8 @@ contract TripwireTreasuryTest is Base {
     // ------------------------------------------------------------------ caps
 
     function test_capChangeNeedsPostQuantumSignature() public {
-        TripwireTreasury.PqAuth memory a = TripwireTreasury.PqAuth(
-            deadline, otherPqKey, _sig(otherPqKey, t.setCapDigest(NATIVE, 90 ether, 0, t.nonce(), deadline))
-        );
+        TripwireTreasury.PqAuth memory a =
+            _authWith(otherPqKey, t.setCapDigest(NATIVE, 90 ether, 0, t.nonce(), deadline));
         vm.expectRevert(TripwireTreasury.WrongPqKey.selector);
         t.setCapPQ(NATIVE, 90 ether, 0, a);
     }
@@ -310,7 +335,8 @@ contract TripwireTreasuryTest is Base {
 
     function test_ordinaryKeyHasNoWayToExecute() public {
         bytes memory data = abi.encodeCall(Token.approve, (owner, type(uint256).max));
-        TripwireTreasury.PqAuth memory a = TripwireTreasury.PqAuth(deadline, pqKey, new bytes(4627));
+        TripwireTreasury.PqAuth memory a = _auth(bytes32(0));
+        a.sigs[0] = new bytes(4627);
         vm.prank(owner);
         vm.expectRevert(TripwireTreasury.BadPqSignature.selector);
         t.executePQ(address(token), 0, data, a);
@@ -333,12 +359,91 @@ contract TripwireTreasuryTest is Base {
         assertEq(alice.balance, 50 ether);
     }
 
-    function test_ownerAndKeyChangeByPostQuantumOnly() public {
+    function test_ownerChangeByPostQuantumOnly() public {
         t.setOwnerPQ(alice, _auth(t.setOwnerDigest(alice, t.nonce(), deadline)));
         assertEq(t.owner(), alice);
+    }
+
+    // ------------------------------------------------------ shared approval
+
+    function test_backupKeyCanActAloneAtThresholdOne() public {
+        _addOtherKey();
+        assertEq(t.keyCount(), 2);
+        t.spendPQ(
+            NATIVE, alice, 1 ether, _authWith(otherPqKey, t.spendDigest(NATIVE, alice, 1 ether, t.nonce(), deadline))
+        );
+        assertEq(alice.balance, 1 ether);
+    }
+
+    function test_lostKeyIsReplacedWithTheBackup() public {
+        _addOtherKey();
+        bytes32 lost = keccak256(pqKey);
+        t.removeKeyPQ(lost, _authWith(otherPqKey, t.removeKeyDigest(lost, t.nonce(), deadline)));
+        TripwireTreasury.PqAuth memory a = _auth(t.spendDigest(NATIVE, alice, 1 ether, t.nonce(), deadline));
+        vm.expectRevert(TripwireTreasury.WrongPqKey.selector);
+        t.spendPQ(NATIVE, alice, 1 ether, a);
+    }
+
+    function test_twoOfTwoNeedsBothKeys() public {
+        _addOtherKey();
+        t.setThresholdPQ(2, _auth(t.setThresholdDigest(2, t.nonce(), deadline)));
+        bytes32 d = t.spendDigest(NATIVE, alice, 1 ether, t.nonce(), deadline);
+        TripwireTreasury.PqAuth memory one = _auth(d);
+        vm.expectRevert(TripwireTreasury.TooFewSignatures.selector);
+        t.spendPQ(NATIVE, alice, 1 ether, one);
+        t.spendPQ(NATIVE, alice, 1 ether, _authBoth(d));
+        assertEq(alice.balance, 1 ether);
+    }
+
+    function test_sameKeyTwiceDoesNotCountAsTwo() public {
+        _addOtherKey();
+        t.setThresholdPQ(2, _auth(t.setThresholdDigest(2, t.nonce(), deadline)));
+        bytes32 d = t.spendDigest(NATIVE, alice, 1 ether, t.nonce(), deadline);
+        TripwireTreasury.PqAuth memory a = _authBoth(d);
+        a.pubkeys[1] = a.pubkeys[0];
+        a.sigs[1] = a.sigs[0];
+        vm.expectRevert(TripwireTreasury.KeysNotAscending.selector);
+        t.spendPQ(NATIVE, alice, 1 ether, a);
+    }
+
+    function test_oneBadSignatureAmongTwoIsRefused() public {
+        _addOtherKey();
+        t.setThresholdPQ(2, _auth(t.setThresholdDigest(2, t.nonce(), deadline)));
+        TripwireTreasury.PqAuth memory a = _authBoth(t.spendDigest(NATIVE, alice, 1 ether, t.nonce(), deadline));
+        a.sigs[1] = new bytes(4627);
+        vm.expectRevert(TripwireTreasury.BadPqSignature.selector);
+        t.spendPQ(NATIVE, alice, 1 ether, a);
+    }
+
+    function test_thresholdCannotExceedKeysOrBeZero() public {
+        TripwireTreasury.PqAuth memory a = _auth(t.setThresholdDigest(2, t.nonce(), deadline));
+        vm.expectRevert(TripwireTreasury.BadThreshold.selector);
+        t.setThresholdPQ(2, a);
+        a = _auth(t.setThresholdDigest(0, t.nonce(), deadline));
+        vm.expectRevert(TripwireTreasury.BadThreshold.selector);
+        t.setThresholdPQ(0, a);
+    }
+
+    function test_cannotRemoveKeysBelowThreshold() public {
+        bytes32 only = keccak256(pqKey);
+        TripwireTreasury.PqAuth memory a = _auth(t.removeKeyDigest(only, t.nonce(), deadline));
+        vm.expectRevert(TripwireTreasury.BadThreshold.selector);
+        t.removeKeyPQ(only, a);
+    }
+
+    function test_newKeyMustProvePossession() public {
         bytes32 h = keccak256(otherPqKey);
-        t.rotateKeyPQ(otherPqKey, _sig(otherPqKey, t.enrollDigest(h)), _auth(t.rotateKeyDigest(h, t.nonce(), deadline)));
-        assertEq(t.pqKeyHash(), h);
+        TripwireTreasury.PqAuth memory a = _auth(t.addKeyDigest(h, t.nonce(), deadline));
+        vm.expectRevert(TripwireTreasury.BadPqSignature.selector);
+        t.addKeyPQ(otherPqKey, new bytes(4627), a);
+    }
+
+    function test_sameKeyCannotBeEnrolledTwice() public {
+        bytes32 h = keccak256(pqKey);
+        TripwireTreasury.PqAuth memory a = _auth(t.addKeyDigest(h, t.nonce(), deadline));
+        bytes memory possession = _sig(pqKey, t.enrollDigest(h));
+        vm.expectRevert(TripwireTreasury.KeyAlreadyEnrolled.selector);
+        t.addKeyPQ(pqKey, possession, a);
     }
 
     function test_cancelVoidsOutstandingAuthorisation() public {

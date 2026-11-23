@@ -12,6 +12,8 @@ import {ITripwire} from "./ITripwire.sol";
 ///   - The cap tightens with the canary registry's level exactly as in TripwireVault: level 1
 ///     uses the drill cap, level 2 means the ordinary key spends nothing.
 ///   - The owner, or a guardian the post-quantum key names, can freeze the ordinary key at once.
+///   - One ML-DSA-87 key is enough to start. More can be enrolled and a threshold set, so that
+///     M of N keys must sign (shared approval), or so that a backup key exists (1 of 2).
 ///   - Anything above a cap, lifting a freeze, any call to another contract, and every change of control needs an
 ///     ML-DSA-87 signature checked by QoreChain's pqcVerify precompile.
 ///
@@ -46,16 +48,23 @@ contract TripwireTreasury {
     );
     bytes32 public constant CANCEL_TYPEHASH =
         keccak256("TripwireTreasuryCancel(uint256 chainId,address treasury,uint256 nonce,uint256 deadline)");
-    bytes32 public constant ROTATE_KEY_TYPEHASH = keccak256(
-        "TripwireTreasuryRotateKey(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,bytes32 newPqKeyHash)"
+    bytes32 public constant ADD_KEY_TYPEHASH = keccak256(
+        "TripwireTreasuryAddKey(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,bytes32 newPqKeyHash)"
+    );
+    bytes32 public constant REMOVE_KEY_TYPEHASH = keccak256(
+        "TripwireTreasuryRemoveKey(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,bytes32 pqKeyHash)"
+    );
+    bytes32 public constant SET_THRESHOLD_TYPEHASH = keccak256(
+        "TripwireTreasurySetThreshold(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,uint256 threshold)"
     );
 
-    /// @notice A post-quantum authorisation: the enrolled ML-DSA-87 public key, its signature
-    /// over the action's digest, and the time after which the signature is refused.
+    /// @notice A post-quantum authorisation: `threshold` or more enrolled ML-DSA-87 public keys,
+    /// ordered by ascending keccak256 hash, each with its signature over the action's digest,
+    /// and the time after which the signatures are refused.
     struct PqAuth {
         uint256 deadline;
-        bytes pubkey;
-        bytes sig;
+        bytes[] pubkeys;
+        bytes[] sigs;
     }
 
     struct Cap {
@@ -72,8 +81,12 @@ contract TripwireTreasury {
     uint256 public immutable period;
 
     address public owner;
-    /// @notice keccak256 of the enrolled ML-DSA-87 public key. Zero until `enroll` succeeds.
-    bytes32 public pqKeyHash;
+    /// @notice Enrolled ML-DSA-87 public keys, by keccak256 hash.
+    mapping(bytes32 pqKeyHash => bool) public isPqKey;
+    /// @notice How many keys are enrolled. Zero until `enroll` succeeds.
+    uint256 public keyCount;
+    /// @notice How many different enrolled keys must sign a post-quantum action.
+    uint256 public threshold;
     /// @notice Counts post-quantum authorisations; each signature is usable once.
     uint256 public nonce;
     /// @notice May freeze the ordinary key and do nothing else: a second device, a colleague or
@@ -89,7 +102,9 @@ contract TripwireTreasury {
 
     event Deposited(address indexed from, uint256 amount);
     event PqKeyEnrolled(bytes32 indexed pqKeyHash);
-    event PqKeyRotated(bytes32 indexed oldPqKeyHash, bytes32 indexed newPqKeyHash, uint256 nonce);
+    event PqKeyAdded(bytes32 indexed pqKeyHash, uint256 nonce);
+    event PqKeyRemoved(bytes32 indexed pqKeyHash, uint256 nonce);
+    event ThresholdChanged(uint256 threshold, uint256 nonce);
     event OwnerChanged(address indexed oldOwner, address indexed newOwner, uint256 nonce);
     event AuthorisationCancelled(uint256 nonce);
     event Frozen(address indexed by);
@@ -112,6 +127,10 @@ contract TripwireTreasury {
     error Expired();
     error DeadlineTooFar();
     error WrongPqKey();
+    error TooFewSignatures();
+    error KeysNotAscending();
+    error KeyAlreadyEnrolled();
+    error BadThreshold();
     error BadPqSignature();
     error OverCap(uint256 requested, uint256 remaining);
     error TransferFailed();
@@ -142,7 +161,7 @@ contract TripwireTreasury {
     /// released by nothing until a key is enrolled, and by the ordinary key only once the
     /// post-quantum key has set a cap for that token.
     receive() external payable {
-        if (pqKeyHash == bytes32(0)) revert NotArmed();
+        if (keyCount == 0) revert NotArmed();
         emit Deposited(msg.sender, msg.value);
     }
 
@@ -219,8 +238,16 @@ contract TripwireTreasury {
         return keccak256(abi.encode(CANCEL_TYPEHASH, block.chainid, address(this), nonce_, deadline));
     }
 
-    function rotateKeyDigest(bytes32 newPqKeyHash, uint256 nonce_, uint256 deadline) public view returns (bytes32) {
-        return keccak256(abi.encode(ROTATE_KEY_TYPEHASH, block.chainid, address(this), nonce_, deadline, newPqKeyHash));
+    function addKeyDigest(bytes32 newPqKeyHash, uint256 nonce_, uint256 deadline) public view returns (bytes32) {
+        return keccak256(abi.encode(ADD_KEY_TYPEHASH, block.chainid, address(this), nonce_, deadline, newPqKeyHash));
+    }
+
+    function removeKeyDigest(bytes32 pqKeyHash, uint256 nonce_, uint256 deadline) public view returns (bytes32) {
+        return keccak256(abi.encode(REMOVE_KEY_TYPEHASH, block.chainid, address(this), nonce_, deadline, pqKeyHash));
+    }
+
+    function setThresholdDigest(uint256 threshold_, uint256 nonce_, uint256 deadline) public view returns (bytes32) {
+        return keccak256(abi.encode(SET_THRESHOLD_TYPEHASH, block.chainid, address(this), nonce_, deadline, threshold_));
     }
 
     // ------------------------------------------------------------ enrollment
@@ -229,11 +256,13 @@ contract TripwireTreasury {
     /// over enrollDigest, and may attach the first native deposit.
     function enroll(bytes calldata pqPubkey, bytes calldata possessionSig) external payable {
         if (msg.sender != owner) revert NotOwner();
-        if (pqKeyHash != bytes32(0)) revert AlreadyArmed();
+        if (keyCount != 0) revert AlreadyArmed();
         if (level() >= 2) revert OwnerKeyFrozen();
         bytes32 h = keccak256(pqPubkey);
         _requirePq(pqPubkey, possessionSig, enrollDigest(h));
-        pqKeyHash = h;
+        isPqKey[h] = true;
+        keyCount = 1;
+        threshold = 1;
         emit PqKeyEnrolled(h);
         if (msg.value != 0) emit Deposited(msg.sender, msg.value);
     }
@@ -244,7 +273,7 @@ contract TripwireTreasury {
     /// inside that asset's current cap.
     function spend(address token, address to, uint256 amount) external nonReentrant {
         if (msg.sender != owner) revert NotOwner();
-        if (pqKeyHash == bytes32(0)) revert NotArmed();
+        if (keyCount == 0) revert NotArmed();
         if (to == address(0)) revert ZeroAddress();
         if (amount == 0) revert ZeroAmount();
         if (frozen) revert OwnerKeyFrozen();
@@ -335,16 +364,35 @@ contract TripwireTreasury {
         emit AuthorisationCancelled(_usePq(auth, cancelDigest(nonce, auth.deadline)));
     }
 
-    /// @notice Replace the post-quantum key. The current key authorises the change and the new
-    /// key proves possession by signing enrollDigest.
-    function rotateKeyPQ(bytes calldata newPqPubkey, bytes calldata newKeyPossessionSig, PqAuth calldata auth)
-        external
-    {
-        bytes32 newHash = keccak256(newPqPubkey);
-        uint256 n = _usePq(auth, rotateKeyDigest(newHash, nonce, auth.deadline));
-        _requirePq(newPqPubkey, newKeyPossessionSig, enrollDigest(newHash));
-        emit PqKeyRotated(pqKeyHash, newHash, n);
-        pqKeyHash = newHash;
+    /// @notice Enroll another ML-DSA-87 key: a co-signer, or a backup kept somewhere else. The
+    /// new key proves possession by signing enrollDigest. The threshold does not change.
+    function addKeyPQ(bytes calldata newPqPubkey, bytes calldata newKeyPossessionSig, PqAuth calldata auth) external {
+        bytes32 h = keccak256(newPqPubkey);
+        if (isPqKey[h]) revert KeyAlreadyEnrolled();
+        uint256 n = _usePq(auth, addKeyDigest(h, nonce, auth.deadline));
+        _requirePq(newPqPubkey, newKeyPossessionSig, enrollDigest(h));
+        isPqKey[h] = true;
+        keyCount += 1;
+        emit PqKeyAdded(h, n);
+    }
+
+    /// @notice Remove an enrolled key (lost, leaked, or a co-signer who left). Refused if fewer
+    /// keys than the threshold would remain.
+    function removeKeyPQ(bytes32 pqKeyHash, PqAuth calldata auth) external {
+        if (!isPqKey[pqKeyHash]) revert WrongPqKey();
+        if (keyCount - 1 < threshold) revert BadThreshold();
+        uint256 n = _usePq(auth, removeKeyDigest(pqKeyHash, nonce, auth.deadline));
+        isPqKey[pqKeyHash] = false;
+        keyCount -= 1;
+        emit PqKeyRemoved(pqKeyHash, n);
+    }
+
+    /// @notice Set how many enrolled keys must sign: between 1 and the number enrolled.
+    function setThresholdPQ(uint256 threshold_, PqAuth calldata auth) external {
+        if (threshold_ == 0 || threshold_ > keyCount) revert BadThreshold();
+        uint256 n = _usePq(auth, setThresholdDigest(threshold_, nonce, auth.deadline));
+        threshold = threshold_;
+        emit ThresholdChanged(threshold_, n);
     }
 
     // -------------------------------------------------------------- internal
@@ -356,12 +404,20 @@ contract TripwireTreasury {
     }
 
     function _usePq(PqAuth calldata auth, bytes32 digest) internal returns (uint256 usedNonce) {
-        bytes32 enrolled = pqKeyHash;
-        if (enrolled == bytes32(0)) revert NotArmed();
+        if (keyCount == 0) revert NotArmed();
         if (block.timestamp > auth.deadline) revert Expired();
         if (auth.deadline - block.timestamp > MAX_AUTH_LIFETIME) revert DeadlineTooFar();
-        if (keccak256(auth.pubkey) != enrolled) revert WrongPqKey();
-        _requirePq(auth.pubkey, auth.sig, digest);
+        uint256 count = auth.pubkeys.length;
+        if (count < threshold || count != auth.sigs.length) revert TooFewSignatures();
+        bytes32 previous;
+        for (uint256 i; i < count; ++i) {
+            bytes32 h = keccak256(auth.pubkeys[i]);
+            // Strictly ascending hashes: the same key cannot be counted twice.
+            if (i != 0 && h <= previous) revert KeysNotAscending();
+            if (!isPqKey[h]) revert WrongPqKey();
+            _requirePq(auth.pubkeys[i], auth.sigs[i], digest);
+            previous = h;
+        }
         usedNonce = nonce;
         nonce = usedNonce + 1;
     }
