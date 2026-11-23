@@ -2,8 +2,10 @@
 # (space-separated addresses) and delivers an alert for every payment and change of control.
 # Alerts only: this job holds no key and cannot freeze anything.
 #
-# Destinations: a GitHub issue in this repository (emailed to its watchers, no setup), and the
-# webhook in the secret ALERT_WEBHOOK_URL if one is set (Slack or Discord).
+# Destinations: Telegram, when the secret TELEGRAM_BOT_TOKEN and the variable TELEGRAM_CHAT_ID are
+# set; the webhook in the secret ALERT_WEBHOOK_URL if one is set (Slack or Discord); and a GitHub
+# issue in this repository only if the variable WATCH_GITHUB_ISSUES is 1. With none of them the
+# run fails rather than drop an alert.
 # Optional variable WATCH_KNOWN_TO: comma-separated recipients the treasury expects; an
 # everyday-key payment to anyone else is marked urgent.
 #
@@ -47,7 +49,10 @@ jobs:
           WATCH_ONCE: "1"
           WATCH_STATE_FILE: .watch/state.json
           WATCH_KNOWN_TO: ${{ vars.WATCH_KNOWN_TO }}
-          ALERT_GITHUB_REPO: ${{ github.repository }}
+          WATCH_REQUIRE_DELIVERY: "1"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
+          ALERT_GITHUB_REPO: ${{ vars.WATCH_GITHUB_ISSUES == '1' && github.repository || '' }}
           GITHUB_TOKEN: ${{ github.token }}
           ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
       - if: always()

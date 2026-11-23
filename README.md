@@ -112,7 +112,7 @@ else) and what a treasury needs on top:
 `TripwireTreasuryFactory` creates treasuries and rehearsal registries. It accepts a production
 treasury only on the canonical registry and a rehearsal only on a registry it made itself, by
 comparing addresses; its constructor checks the registry's `isCanonical()` once at deployment. `scripts/watch.ts` reads
-a treasury's events, delivers alerts to a webhook or as GitHub issues, and can freeze as the
+a treasury's events, delivers alerts to Telegram, a webhook or GitHub issues, and can freeze as the
 guardian. It is a script, not a hosted service: it runs on a machine someone keeps up, or every
 30 minutes as a GitHub Action (`.github/workflows/watch.yml`, alerts only).
 

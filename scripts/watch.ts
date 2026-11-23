@@ -14,6 +14,10 @@
 //                       up to that block has been delivered.
 //   ALERT_WEBHOOK_URL   if set, each alert is also POSTed there as JSON: {"text": ...} for Slack
 //                       and most others, {"content": ...} for a Discord webhook
+//   TELEGRAM_BOT_TOKEN  with TELEGRAM_CHAT_ID, the alerts of each pass are also sent as one Telegram
+//   TELEGRAM_CHAT_ID    message from that bot to that chat. The person must have sent the bot
+//                       /start first; Telegram does not let a bot write to anyone who has not.
+//   WATCH_REQUIRE_DELIVERY=1  fail instead of only printing when no destination is configured
 //   ALERT_GITHUB_REPO   if set (owner/name) with GITHUB_TOKEN, the alerts of each pass are also
 //                       opened as one GitHub issue there, which GitHub emails to the repository's
 //                       watchers
@@ -129,6 +133,19 @@ async function post(url: string, body: unknown, headers: Record<string, string> 
   throw new Error(`alert not delivered to ${new URL(url).host}: ${last}`);
 }
 
+/** One pass's alerts as Telegram messages, split so none exceeds Telegram's 4096-character limit. */
+export function telegramMessages(lines: string[], limit = 3900): string[] {
+  const out: string[] = [];
+  let cur = "Tripwire watcher, QoreChain Diana (chain 9800)";
+  for (const l of lines) {
+    const line = l.length > limit - 100 ? `${l.slice(0, limit - 100)}…` : l;
+    if (cur.length + line.length + 2 > limit) { out.push(cur); cur = "Tripwire watcher (continued)"; }
+    cur += `\n\n${line}`;
+  }
+  out.push(cur);
+  return out;
+}
+
 /** Deliver one pass's alerts everywhere configured. Throws if any destination refused them. */
 async function deliver(alerts: Alert[]) {
   if (alerts.length === 0) return;
@@ -140,7 +157,14 @@ async function deliver(alerts: Alert[]) {
     const key = /discord(app)?\.com$/.test(new URL(url).hostname) ? "content" : "text";
     for (const line of lines) await post(url, { [key]: line });
   }
+  const bot = process.env.TELEGRAM_BOT_TOKEN?.trim(), chat = process.env.TELEGRAM_CHAT_ID?.trim();
+  if (bot && chat) {
+    // post() names only the host when it fails, so the token in the URL never reaches the log.
+    for (const text of telegramMessages(lines)) await post(`${process.env.TELEGRAM_API_URL?.trim() || "https://api.telegram.org"}/bot${bot}/sendMessage`, { chat_id: chat, text, disable_web_page_preview: true });
+    console.log("[DELIVERED] Telegram");
+  }
   const repo = process.env.ALERT_GITHUB_REPO?.trim(), token = process.env.GITHUB_TOKEN?.trim();
+  if (process.env.WATCH_REQUIRE_DELIVERY === "1" && !url && !(bot && chat) && !(repo && token)) throw new Error("alert not delivered: no destination is configured");
   if (repo && token) {
     const worst = alerts.some((a) => a.severity === "urgent") ? "urgent" : alerts.some((a) => a.severity === "warning") ? "warning" : "info";
     const title = `Tripwire ${worst}: ${alerts[0].text}${alerts.length > 1 ? ` (+${alerts.length - 1} more)` : ""}`.slice(0, 240);
