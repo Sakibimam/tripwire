@@ -8,7 +8,8 @@ import { abi, addr, addrUrl, diana, digests, nativeHash, proofSteps, pub, qor, r
 import { breakDrill } from "./drill";
 import { realVault } from "./vault";
 import { h, link, sectionHeading, type Child } from "./dom";
-import { hero, pageIndex, readiness } from "./editorial";
+import { pageIndex, readiness } from "./editorial";
+import { couplingStory } from "./coupling-story";
 import { spendingExample } from "./spending-example";
 
 const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
@@ -386,7 +387,7 @@ document.getElementById("app")!.append(
     h("span", { class: "network-id" }, "Diana testnet"),
     h("nav", { class: "header-nav", "aria-label": "Main navigation" }, h("a", { href: "#loss" }, "How it works"), h("a", { href: "#two-receipts" }, "Evidence"), h("a", { href: "#real-vault" }, "Open a vault")), walletBtn),
   h("main", { id: "main" },
-    walletStatus, hero(), pageIndex(),
+    walletStatus, couplingStory(), pageIndex(),
     spendingExample(exposureDetails()),
     keyReceipts(),
     h("section", { id: "proof", class: "proof-section" },
