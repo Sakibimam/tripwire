@@ -4,7 +4,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const scene = new T.Scene();
-const bg = "#e9e4d8";
+const bg = "#ffffff";
 const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setSize(1080, 740);
 renderer.setClearColor(bg,0);

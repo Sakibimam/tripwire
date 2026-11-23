@@ -2,15 +2,17 @@ import { h } from "./dom";
 import "./coupling-story.css";
 
 const chapters = [
-  { id: "daily-key", tab: "Routine", label: "Everyday spending", title: ["Pay the bills.", "Limit the key."],
-    copy: "Give your treasury’s everyday key enough QOR for routine payments. Anything above its allowance needs a signature from the separately enrolled post-quantum key.",
-    result: "A 0.5 QOR bill fits a fresh 1 QOR allowance.", cta: "What if the key is copied?", href: "#copied-key" },
-  { id: "copied-key", tab: "Silent theft", label: "Silent key theft", title: ["A copied key", "looks the same."],
-    copy: "Someone else can sign the same bill with a stolen key. The vault cannot tell who signed. There is no alert, and the allowance renews each fixed window until you intervene.",
-    result: "The same 0.5 QOR bill still fits the cap.", cta: "What actually trips it?", href: "#proven-break" },
-  { id: "proven-break", tab: "Proof", label: "Accepted break proof", title: ["Proof stops", "the everyday key."],
-    copy: "When the registry accepts public proof that its secp256k1 canary was broken, the ordinary key’s allowance becomes zero. Earlier payments stand. The enrolled ML-DSA-87 key can still authorize a transfer.",
-    result: "The ordinary bill is refused. A valid post-quantum payment can pass.", cta: "Try both signing paths", href: "#loss" },
+  { id: "daily-key", tab: "Usual payment", title: "Set a spending limit on your treasury key",
+    copy: "Choose how much your everyday key can spend each period. Larger payments need a second, post-quantum key.",
+    cta: "Try a payment", href: "#loss" },
+  { id: "copied-key", tab: "Copied key", title: "A copied key gets the same allowance",
+    copy: "The vault sees a valid signature, not a theft. With a fresh 1 QOR allowance, a copied key can spend 1 QOR too. There’s no alert.",
+    example: "The thief can spend another allowance each period until you intervene.",
+    cta: "When does spending stop?", href: "#proven-break" },
+  { id: "proven-break", tab: "Accepted proof", title: "Public proof stops the everyday key",
+    copy: "If the registry accepts proof that its secp256k1 canary was broken, the everyday key can spend nothing from that block onward. Past payments aren’t reversed.",
+    example: "The enrolled post-quantum key (ML-DSA-87) can still authorize a payment.",
+    cta: "See the testnet receipts", href: "#two-receipts" },
 ] as const;
 
 const frame = (name: "closed" | "open") => `./coupling-${name}.webp`;
@@ -19,33 +21,20 @@ const clamp = (n: number, max = 1) => Math.min(max, Math.max(0, n));
 export function couplingStory() {
   const poster = h("img", { src: frame("closed"), width: 1080, height: 740, alt: "", fetchpriority: "high" });
   const film = h("video", { muted: true, playsinline: true, preload: "none", "aria-hidden": true, tabindex: "-1" });
-  const cap = h("strong", {}, "Capped");
-  const position = h("span", { class: "plate-position" }, "01 / 03");
-  const marker = h("i");
-  const links = chapters.map((c, i) => h("a", { href: `#${c.id}`, "aria-current": i === 0 ? "step" : undefined },
-    h("small", {}, `0${i+1}`), c.tab));
+  const cap = h("b", {}, "1 QOR");
+  const links = chapters.map((c, i) => h("a", { href: `#${c.id}`, "aria-current": i === 0 ? "step" : undefined }, c.tab));
   const plate = h("figure", { class: "coupling-plate" },
-    h("div", { class: "coupling-picture" },
-      h("div", { class: "plate-heading" }, h("span", {}, "Fig. A", h("b", {}, "Safety coupling")), position),
-      h("div", { class: "coupling-media", "aria-hidden": true }, poster, film),
-      h("div", { class: "plate-ruler", "aria-hidden": true }, marker)),
-    h("figcaption", {},
-      h("div", { class: "path-label" }, h("i", { "aria-hidden": true }), h("span", {}, "Steel / Ordinary key"), cap),
-      h("div", { class: "path-label" }, h("i", { "aria-hidden": true }), h("span", {}, "Core / ML-DSA-87"), h("strong", {}, "Available"))),
-    h("nav", { class: "plate-steps", "aria-label": "Illustrated story chapters" }, ...links));
+    h("div", { class: "coupling-media", "aria-hidden": true }, poster, film),
+    h("figcaption", {}, h("span", {}, "Everyday key · example daily limit"), cap),
+    h("nav", { class: "plate-steps", "aria-label": "Spending scenarios" }, ...links));
   const pages = chapters.map((c,i) => h("article", { id: c.id, class: "coupling-chapter", tabindex: "-1" },
     h("div", { class: "chapter-body" },
-      h("p", { class: "chapter-label" }, h("span", {}, `0${i+1}`), c.label),
-      h(i === 0 ? "h1" : "h2", {}, c.title[0], h("br"), h("em", {}, c.title[1])),
+      h(i === 0 ? "h1" : "h2", {}, c.title),
       h("p", { class: "chapter-copy" }, c.copy),
-      h("p", { class: "chapter-verdict" }, c.result),
-      h("div", { class: "chapter-actions" }, h("a", { class: "button-link", href: c.href }, c.cta, h("span", { "aria-hidden": true }, "↓")),
-        i === 0 ? h("a", { class: "text-link", href: "#two-receipts" }, "See receipts ↗") : null))));
-  const story = h("div", { class: "coupling-story" },
-    h("div", { class: "story-imprint" },
-      h("span", {}, "Tripwire", h("i", {}, " / "), "Mechanism studies"),
-      h("span", {}, "Illustrated scenario · Testnet")),
-    h("div", { class: "story-body" }, plate, h("div", { class: "coupling-pages" }, ...pages)));
+      "example" in c ? h("p", { class: "chapter-copy" }, c.example) : null,
+      h("div", { class: "chapter-actions" }, h("a", { class: i ? "text-link" : "button-link", href: c.href }, c.cta),
+        i === 0 ? h("a", { class: "text-link", href: "#two-receipts" }, "View receipts") : null))));
+  const story = h("div", { class: "coupling-story" }, pages[0], h("div", { class: "coupling-rail" }, plate), pages[1], pages[2]);
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const narrow = matchMedia("(max-width: 800px)");
   let active = -1, targetFrame = 0, visible = false, pending = 0;
@@ -68,16 +57,15 @@ export function couplingStory() {
     const centers = pages.map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
     const page = sight < centers[1] ? clamp((sight-centers[0])/(centers[1]-centers[0])) :
       1 + clamp((sight-centers[1])/(centers[2]-centers[1]));
-    const index = Math.round(page);
+    const opening = narrow.matches && pages[0].getBoundingClientRect().bottom > 0;
+    const index = opening ? 0 : Math.round(page);
     if (index !== active) {
       active = index;
-      position.textContent = `0${index+1} / 03`;
-      cap.textContent = index === 2 ? "Frozen" : "Capped";
+      cap.textContent = index === 2 ? "0 QOR" : "1 QOR";
       poster.src = frame(index === 2 ? "open" : "closed");
       links.forEach((el,i) => i===index ? el.setAttribute("aria-current","step") : el.removeAttribute("aria-current"));
     }
-    const progress = page < 1.5 ? page * .4 : .6 + (page - 1.5) * .8;
-    marker.style.left = `${(reduced.matches ? index/2 : page/2)*100}%`;
+    const progress = opening ? 0 : page < 1.5 ? page * .4 : .6 + (page - 1.5) * .8;
     // Forty-nine 24 fps poses; the outer path stays joined throughout silent theft.
     targetFrame = Math.round(progress * 48) / 24;
     if (!reduced.matches && !failed && !film.hasAttribute("src") && film.canPlayType("video/mp4")) {
@@ -98,7 +86,7 @@ export function couplingStory() {
     const page = pages.find(p => link?.hash === `#${p.id}`);
     if (!page || !link) return;
     e.preventDefault();
-    const stickyHeight = narrow.matches && getComputedStyle(plate).position === "sticky" ? plate.offsetHeight : 0;
+    const stickyHeight = page !== pages[0] && narrow.matches && getComputedStyle(plate).position === "sticky" ? plate.offsetHeight : 0;
     const r = page.getBoundingClientRect();
     const free = window.innerHeight-stickyHeight;
     const offset = Math.max(stickyHeight, stickyHeight + .48*free - r.height/2);
@@ -112,7 +100,7 @@ export function couplingStory() {
     requestAnimationFrame(() => {
       if (document.activeElement !== target || !target.matches(":focus-visible")) return;
       const r = target.getBoundingClientRect();
-      const top = plate.offsetHeight + 8;
+      const top = target.closest("#daily-key") ? 8 : plate.offsetHeight + 8;
       const delta = r.top < top ? r.top - top : Math.max(0, r.bottom - window.innerHeight + 8);
       if (delta) window.scrollBy({ top: delta, behavior: "instant" });
     });
