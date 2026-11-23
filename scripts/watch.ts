@@ -9,10 +9,17 @@
 //   WATCH_INTERVAL_MS   poll interval (default 5000)
 //   WATCH_KNOWN_TO      comma-separated recipients the treasury expects; an everyday-key
 //                       payment to anyone else is raised as urgent
-//   ALERT_WEBHOOK_URL   if set, each alert is also POSTed there as JSON {"text": ...}
-//                       (the shape Slack and Discord webhooks accept)
+//   WATCH_STATE_FILE    a file that remembers the next block to read, so a scheduled run picks
+//                       up where the last one stopped. It is only moved forward once every alert
+//                       up to that block has been delivered.
+//   ALERT_WEBHOOK_URL   if set, each alert is also POSTed there as JSON: {"text": ...} for Slack
+//                       and most others, {"content": ...} for a Discord webhook
+//   ALERT_GITHUB_REPO   if set (owner/name) with GITHUB_TOKEN, the alerts of each pass are also
+//                       opened as one GitHub issue there, which GitHub emails to the repository's
+//                       watchers
 //   WATCH_GUARDIAN_KEY  if set, and this account is the treasury's guardian, the watcher calls
 //                       freeze() on an urgent alert. The account needs an open EVM window.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createWalletClient, formatEther, http, parseAbi, type Hex, type Log } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { diana, pub } from "./lib";
@@ -96,16 +103,51 @@ export function describe(name: string, a: Record<string, any>, isRegistry: boole
   }
 }
 
-async function send(alert: Alert) {
-  const line = `[${alert.severity.toUpperCase()}] ${alert.text} | ${alert.contract} | block ${alert.block} | ${diana.blockExplorers.default.url}/tx/${alert.tx}`;
-  console.log(line);
-  const url = process.env.ALERT_WEBHOOK_URL?.trim();
-  if (!url) return;
+const NATIVE_RPC = process.env.QORE_RPC_URL?.trim() || "https://rpc-testnet.qore.host";
+/** The explorer indexes a transaction by its native hash, not its EVM hash. */
+async function receiptUrl(evmHash: Hex): Promise<string> {
   try {
-    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: line }) });
-    if (!res.ok) console.error(`webhook answered ${res.status}`);
-  } catch (e) {
-    console.error(`webhook failed: ${(e as Error).message}`);
+    const q = encodeURIComponent(`"ethereum_tx.ethereumTxHash='${evmHash}'"`);
+    const r = (await (await fetch(`${NATIVE_RPC}/tx_search?query=${q}`)).json()) as { result?: { txs?: { hash: string }[] } };
+    const h = r.result?.txs?.[0]?.hash;
+    if (h) return `${diana.blockExplorers.default.url}/tx/${h} (choose Testnet)`;
+  } catch { /* fall back to the EVM hash */ }
+  return `EVM transaction ${evmHash}`;
+}
+
+/** POST with three tries. Throws if the destination never accepts it, so the caller does not move on. */
+async function post(url: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
+  let last = "";
+  for (let i = 0; i < 3; i++) {
+    try {
+      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+      if (res.ok) return res;
+      last = `answered ${res.status}`;
+    } catch (e) { last = (e as Error).message; }
+    await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+  }
+  throw new Error(`alert not delivered to ${new URL(url).host}: ${last}`);
+}
+
+/** Deliver one pass's alerts everywhere configured. Throws if any destination refused them. */
+async function deliver(alerts: Alert[]) {
+  if (alerts.length === 0) return;
+  const lines: string[] = [];
+  for (const a of alerts) lines.push(`[${a.severity.toUpperCase()}] ${a.text} | ${a.contract} | block ${a.block} | ${await receiptUrl(a.tx)}`);
+  for (const line of lines) console.log(line);
+  const url = process.env.ALERT_WEBHOOK_URL?.trim();
+  if (url) {
+    const key = /discord(app)?\.com$/.test(new URL(url).hostname) ? "content" : "text";
+    for (const line of lines) await post(url, { [key]: line });
+  }
+  const repo = process.env.ALERT_GITHUB_REPO?.trim(), token = process.env.GITHUB_TOKEN?.trim();
+  if (repo && token) {
+    const worst = alerts.some((a) => a.severity === "urgent") ? "urgent" : alerts.some((a) => a.severity === "warning") ? "warning" : "info";
+    const title = `Tripwire ${worst}: ${alerts[0].text}${alerts.length > 1 ? ` (+${alerts.length - 1} more)` : ""}`.slice(0, 240);
+    const body = `The Tripwire watcher read ${alerts.length === 1 ? "this event" : "these events"} on QoreChain Diana (chain 9800):\n\n${lines.map((l) => `- ${l}`).join("\n")}\n\nIf you did not expect this, freeze the treasury's everyday key from the web app, then replace the owner or guardian with the post-quantum keys.`;
+    const res = await post(`https://api.github.com/repos/${repo}/issues`, { title, body },
+      { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "tripwire-watcher" });
+    console.log(`[DELIVERED] GitHub issue ${((await res.json()) as { html_url?: string }).html_url}`);
   }
 }
 
@@ -141,26 +183,38 @@ async function main() {
   const registries = new Set(registryOf.values());
   const addresses = [...vaults, ...registries];
 
-  let next = process.env.WATCH_FROM_BLOCK ? BigInt(process.env.WATCH_FROM_BLOCK) : await pub.getBlockNumber();
+  const stateFile = process.env.WATCH_STATE_FILE?.trim();
+  const saved = stateFile && existsSync(stateFile) ? (JSON.parse(readFileSync(stateFile, "utf8")) as { next?: string }).next : undefined;
+  let next = process.env.WATCH_FROM_BLOCK ? BigInt(process.env.WATCH_FROM_BLOCK) : saved ? BigInt(saved) : await pub.getBlockNumber();
   const once = process.env.WATCH_ONCE === "1";
   const interval = Number(process.env.WATCH_INTERVAL_MS ?? 5000);
   const CHUNK = 2000n;
-  console.log(`Watching ${vaults.length} vault(s) and ${registries.size} registry(ies) from block ${next}`);
+  console.log(`Watching ${vaults.length} vault(s) and ${registries.size} registry(ies) from block ${next}${saved && !process.env.WATCH_FROM_BLOCK ? " (resumed)" : ""}`);
 
   for (;;) {
-    const head = await pub.getBlockNumber();
-    while (next <= head) {
-      const to = next + CHUNK - 1n > head ? head : next + CHUNK - 1n;
-      const logs = await pub.getContractEvents({ address: addresses, abi, fromBlock: next, toBlock: to, strict: true });
-      for (const log of logs as (Log & { eventName: string; args: Record<string, any> })[]) {
-        const contract = log.address.toLowerCase() as Hex;
-        const isRegistry = registries.has(contract);
-        const d = describe(log.eventName, log.args, isRegistry);
-        await send({ ...d, contract, tx: log.transactionHash!, block: log.blockNumber! });
-        if (d.severity !== "urgent") continue;
-        for (const v of vaults) if (v === contract || registryOf.get(v) === contract) await freezeIfGuardian(v);
+    try {
+      const head = await pub.getBlockNumber();
+      while (next <= head) {
+        const to = next + CHUNK - 1n > head ? head : next + CHUNK - 1n;
+        const logs = await pub.getContractEvents({ address: addresses, abi, fromBlock: next, toBlock: to, strict: true });
+        const alerts: Alert[] = [];
+        const urgent = new Set<Hex>();
+        for (const log of logs as (Log & { eventName: string; args: Record<string, any> })[]) {
+          const contract = log.address.toLowerCase() as Hex;
+          const d = describe(log.eventName, log.args, registries.has(contract));
+          alerts.push({ ...d, contract, tx: log.transactionHash!, block: log.blockNumber! });
+          if (d.severity === "urgent") for (const v of vaults) if (v === contract || registryOf.get(v) === contract) urgent.add(v);
+        }
+        // Freeze first: it is the part that limits a loss. Then deliver; the position only moves
+        // once delivery succeeded, so an alert that could not be sent is sent again next time.
+        for (const v of urgent) await freezeIfGuardian(v);
+        await deliver(alerts);
+        next = to + 1n;
+        if (stateFile) writeFileSync(stateFile, JSON.stringify({ next: next.toString() }) + "\n");
       }
-      next = to + 1n;
+    } catch (e) {
+      if (once) throw e;
+      console.error(`[RETRY] ${(e as Error).message.split("\n")[0]}`);
     }
     if (once) return;
     await new Promise((r) => setTimeout(r, interval));

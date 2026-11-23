@@ -532,6 +532,10 @@
         "title": "What it reports"
       },
       {
+        "id": "scheduled",
+        "title": "Running it on a schedule"
+      },
+      {
         "id": "config",
         "title": "Settings"
       },

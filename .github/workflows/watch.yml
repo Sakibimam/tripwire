@@ -1,0 +1,57 @@
+# Reads new Diana blocks for the treasuries named in the repository variable WATCH_TREASURIES
+# (space-separated addresses) and delivers an alert for every payment and change of control.
+# Alerts only: this job holds no key and cannot freeze anything.
+#
+# Destinations: a GitHub issue in this repository (emailed to its watchers, no setup), and the
+# webhook in the secret ALERT_WEBHOOK_URL if one is set (Slack or Discord).
+# Optional variable WATCH_KNOWN_TO: comma-separated recipients the treasury expects; an
+# everyday-key payment to anyone else is marked urgent.
+#
+# GitHub runs schedules late under load, so an alert can trail its event by the interval below
+# plus some minutes. The job does nothing until WATCH_TREASURIES is set.
+name: Watch treasuries
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: watch-treasuries
+  cancel-in-progress: false
+jobs:
+  watch:
+    if: ${{ vars.WATCH_TREASURIES != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The next block to read. A cache entry cannot be overwritten, so each run saves a new one
+      # and the next run restores the most recent.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .watch
+          key: watch-state-${{ github.run_id }}
+          restore-keys: watch-state-
+      - run: mkdir -p .watch && npx tsx scripts/watch.ts ${{ vars.WATCH_TREASURIES }}
+        env:
+          WATCH_ONCE: "1"
+          WATCH_STATE_FILE: .watch/state.json
+          WATCH_KNOWN_TO: ${{ vars.WATCH_KNOWN_TO }}
+          ALERT_GITHUB_REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .watch
+          key: watch-state-${{ github.run_id }}
