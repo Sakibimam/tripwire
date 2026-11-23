@@ -36,6 +36,17 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   const create = h("button", { disabled: true }, "Create testnet vault");
   const download = h("button", {}, "Download key backup JSON");
   const fields = [normal, days, deposit];
+  const configNote = h("p", { class: "note" }, "Choose the creation settings for a new vault. Live balance and remaining allowance appear in the dashboard after creation.");
+  function restoreConfiguration(b: VaultRecord) {
+    normal.value = b.capNormal;
+    days.value = String(Number(b.period) / 86400);
+    deposit.value = b.initialDeposit;
+    fields.forEach((input) => input.disabled = !!b.vault);
+    configNote.textContent = b.vault
+      ? "Creation settings recorded in your backup (read-only), not live balances. See the dashboard for the vault's current cap, allowance and balance."
+      : "Choose the creation settings for a new vault. Live balance and remaining allowance appear in the dashboard after creation.";
+    validate();
+  }
   const message = (text: string, ok = false) => out.replaceChildren(h("div", { class: `result ${ok ? "ok" : "no"}` }, text));
   const owner = () => {
     const a = getWallet().account;
@@ -187,7 +198,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   root.append(h("div", { class: "card" },
     h("div", { class: "result no" }, h("b", {}, "Diana testnet only. Test QOR, unaudited contracts — do not use with real funds.")),
     h("p", {}, "On this registry the only rung is a public secp256k1 break: level 0 → 2. At level 2 the ordinary key is frozen and only ML-DSA-87 moves funds."),
-    h("div", { class: "row" }, field("Cap per period at level 0 (QOR)", normal), field("Period (days)", days), field("Initial deposit (QOR; 0 is fine; you can deposit later)", deposit)), risk, error,
+    configNote, h("div", { class: "row" }, field("Cap per period at level 0 (QOR)", normal), field("Period (days)", days), field("Initial deposit (QOR; 0 is fine; you can deposit later)", deposit)), risk, error,
     h("p", { class: "note" }, "The backup contains your secret seed. Anyone holding it can spend all funds. Store it privately offline. The seed stays only in memory for this page session, never in browser storage. After reload, load your backup file to enroll or sign ML-DSA-87 spends."),
     h("p", { class: "result info" }, "Save the initial key backup before creating. After creation, download and save the updated backup containing the vault address; the initial file alone cannot restore this vault."),
     download, h("label", { for: saved.id }, saved, "I saved it, losing it means funds above the cap and everything at level 2 are unrecoverable"), create), dashboard, out);
@@ -204,7 +215,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     await verify(candidate);
     backup = candidate; downloaded = false; saved.checked = false; persist();
     download.textContent = "Download backup with vault address";
-    fields.forEach((input) => input.disabled = true);
+    restoreConfiguration(candidate);
     await renderDashboard(); message("Backup owner, registry and post-quantum key verified.", true);
   });
   root.append(h("div", { class: "card" }, h("h3", {}, "Load a vault from a backup file"),
@@ -212,13 +223,13 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
   return { element: root, refresh: async () => {
     backup = undefined; dashboard.replaceChildren(); downloaded = false; saved.checked = false;
     fields.forEach((input) => input.disabled = false);
+    configNote.textContent = "Choose the creation settings for a new vault. Live balance and remaining allowance appear in the dashboard after creation.";
     try {
       const stored = localStorage.getItem(storageKey());
       if (stored) {
         const candidate = parseMetadata(JSON.parse(stored), owner());
         await verify(candidate); backup = candidate;
-        if (candidate.vault) fields.forEach((input) => input.disabled = true);
-        else { candidate.capDrill = candidate.capNormal; normal.value = candidate.capNormal; days.value = String(Number(candidate.period) / 86400); deposit.value = candidate.initialDeposit; }
+        restoreConfiguration(candidate);
         await renderDashboard();
       }
     } catch (e) { message(reason(e)); }
