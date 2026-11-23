@@ -1,7 +1,7 @@
 // Diana testnet wiring: addresses, ABI, the vault's signing digests, and revert decoding.
 import {
-  BaseError, createPublicClient, decodeErrorResult, defineChain, encodeAbiParameters, formatEther, http, keccak256, parseAbi,
-  stringToBytes, type Hex,
+  BaseError, createPublicClient, decodeErrorResult, defineChain, encodeAbiParameters, formatEther, hexToBytes, http, keccak256, parseAbi,
+  serializeTransaction, stringToBytes, type Hex,
 } from "viem";
 import deployment from "../../deployments/diana.json";
 import proof from "../../deployments/proof.json";
@@ -23,11 +23,23 @@ export const addr = {
 export const proofSteps = proof.steps as { part: string; what: string; status: string; reason?: string; tx: string; nativeTx?: string }[];
 // The explorer indexes a transaction by its native (Cosmos) hash, not its EVM hash.
 export const txUrl = (nativeHash: string) => `${deployment.explorer}/tx/${nativeHash}`;
+// The explorer's lookup by EVM hash is closed to browsers, so rebuild the native transaction that wraps the
+// EVM one (a MsgEthereumTx with the fee the gas limit implies and no signatures) and hash it here.
+const varint = (n: bigint): number[] => n < 128n ? [Number(n)] : [Number(n & 127n) | 128, ...varint(n >> 7n)];
+const field = (n: number, b: Uint8Array | number[]) => [...varint(BigInt(n << 3 | 2)), ...varint(BigInt(b.length)), ...b];
+const ascii = (t: string) => [...t].map((c) => c.charCodeAt(0));
 export async function nativeHash(evmHash: string): Promise<string | null> {
   try {
-    const q = encodeURIComponent(`"ethereum_tx.ethereumTxHash='${evmHash}'"`);
-    const r = await (await fetch(`https://rpc-testnet.qore.host/tx_search?query=${q}`)).json();
-    return r.result?.txs?.[0]?.hash ?? null;
+    const tx = await pub.getTransaction({ hash: evmHash as Hex });
+    const raw = serializeTransaction({ ...tx, data: tx.input } as never, { r: tx.r, s: tx.s, v: tx.v, yParity: tx.yParity } as never);
+    if (keccak256(raw) !== evmHash.toLowerCase()) return null;
+    const fee = tx.gas * (tx.maxFeePerGas ?? tx.gasPrice ?? 0n);
+    const message = [...field(5, hexToBytes(tx.from)), ...field(6, hexToBytes(raw))];
+    const body = [...field(1, [...field(1, ascii("/cosmos.evm.vm.v1.MsgEthereumTx")), ...field(2, message)]),
+      ...field(1023, field(1, ascii("/cosmos.evm.vm.v1.ExtensionOptionsEthereumTx")))];
+    const feeProto = [...field(1, [...field(1, ascii("aqor")), ...field(2, ascii(fee.toString()))]), 16, ...varint(tx.gas)];
+    const digest = await crypto.subtle.digest("SHA-256", new Uint8Array([...field(1, body), ...field(2, field(2, feeProto))]));
+    return [...new Uint8Array(digest)].map((x) => x.toString(16).padStart(2, "0")).join("").toUpperCase();
   } catch { return null; }
 }
 export const addrUrl = (a: string) => `${deployment.explorer}/address/${a}`;

@@ -1,7 +1,7 @@
 // A treasury of the visitor's own: created through TripwireTreasuryFactory with a wallet, then
 // operated with the everyday key (the wallet) and an ML-DSA-87 key kept in a backup file.
 import { mldsa87 } from "@qorechain/pqc";
-import { createWalletClient, custom, decodeEventLog, encodeAbiParameters, encodeFunctionData, hexToBytes, isAddress, keccak256, parseAbi, stringToBytes, toHex, type EIP1193Provider, type Hex } from "viem";
+import { createWalletClient, custom, decodeEventLog, encodeAbiParameters, encodeFunctionData, formatEther, hexToBytes, isAddress, keccak256, parseAbi, stringToBytes, toHex, type EIP1193Provider, type Hex } from "viem";
 import deployed from "../../deployments/treasury-factory.json";
 import { addr, addrUrl, diana, nativeHash, pub, qor, reason as chainReason, txUrl } from "./chain";
 import { h, link, sectionHeading, type Child } from "./dom";
@@ -16,6 +16,8 @@ const treasuryReasons: Record<string, string> = {
   NotOwner: "only the treasury's owner account can do this"
 };
 function reason(e: unknown): string {
+  const raw = e instanceof Error ? `${e.message} ${(e as { details?: string }).details ?? ""}` : String(e);
+  if (/authori[sz]ation window/i.test(raw)) return "Your account's QoreChain EVM window is used up or has expired, so the chain refused the transaction. Open a new window in QoreX, then try again.";
   const r = chainReason(e), name = r.split(":")[0];
   return treasuryReasons[name] ? `${name}: ${treasuryReasons[name]}` : r;
 }
@@ -31,6 +33,7 @@ const abi = parseAbi([
   "function isPqKey(bytes32) view returns (bool)",
   "function level() view returns (uint8)",
   "function currentCap(address token) view returns (uint256)",
+  "function caps(address token) view returns (uint128 normal, uint128 drill)",
   "function remainingAllowance(address token) view returns (uint256)",
   "function keyCount() view returns (uint256)",
   "function threshold() view returns (uint256)",
@@ -98,7 +101,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   const out = h("div", { class: "log", role: "status", "aria-live": "polite" });
   const walletOut = h("div", { role: "status", "aria-live": "polite" });
   const dashboard = h("div");
-  const input = (id: string, value: string, attrs: Record<string, unknown> = {}) => h("input", { id, value, ...attrs });
+  const input = (id: string, value: string, attrs: Record<string, unknown> = {}) => h("input", { id, value, autocomplete: "off", ...attrs });
   const field = (label: string, el: HTMLInputElement) => h("div", {}, h("label", { for: el.id }, label), el);
   const cap = input("treasury-cap", "1", { inputmode: "decimal" }), days = input("treasury-days", "1", { inputmode: "decimal" }), deposit = input("treasury-deposit", "1", { inputmode: "decimal" });
   const saved = h("input", { type: "checkbox", id: "treasury-saved", style: "width:auto;display:inline-block;margin-right:0.5em;vertical-align:middle" });
@@ -106,6 +109,8 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   const connectBtn = h("button", { class: "ghost" }, "Connect wallet");
   const download = h("button", {}, "Download key backup");
   const create = h("button", { disabled: true }, "Create testnet treasury");
+  const another = h("button", { class: "ghost", style: "display:none" }, "Create another treasury");
+  const windowNote = h("p", { class: "note" });
   const settings = [cap, days, deposit];
 
   const say = (text: string, ok = false, ...more: Child[]) => out.replaceChildren(h("div", { class: `result ${ok ? "ok" : "no"}` }, text, ...more));
@@ -125,6 +130,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     const mine = !!rec && rec.owner.toLowerCase() === getWallet().account?.toLowerCase();
     download.disabled = running || !getWallet().account;
     create.disabled = running || !!problem.textContent || !mine || !!rec?.treasury || !downloaded || !saved.checked;
+    another.style.display = rec?.treasury ? "" : "none"; another.disabled = running;
   }
   const guard = (f: () => Promise<void>) => async () => {
     if (running) return;
@@ -138,18 +144,42 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     h("a", { href: url, download: `tripwire-treasury-${rec.treasury ?? rec.owner}.json` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  /** What a send counts against the account's EVM window: the wallet's maximum fee, about twice the gas price, on the whole gas limit. */
+  const windowCharge = (gas: bigint, price: bigint) => gas * price * 22n / 10n;
+  // Typical gas limits this page asks for, used only to tell the owner what window to open.
+  const CREATE_GAS = 4_000_000n, ACTION_GAS = 600_000n;
+  async function sizeWindow() {
+    const price = await pub.getGasPrice();
+    const one = windowCharge(CREATE_GAS, price), each = windowCharge(ACTION_GAS, price);
+    windowNote.replaceChildren(h("b", {}, "Open one EVM window in QoreX for the whole visit. "),
+      `QoreX counts each transaction's maximum fee, plus any QOR it sends, against the window: about ${qor(one)} to create a treasury and up to about ${qor(each)} for each action after that. ` +
+      `To create, deposit and try six actions, allow at least ${qor(one + 7n * each)} on top of the QOR you deposit, 8 transactions or more, and enough blocks to finish. If the window runs out the chain refuses the next transaction and nothing is lost; open a new window and repeat it.`);
+  }
   /** Simulate first so a refusal costs nothing, then send from the wallet and wait for the receipt. */
-  async function act(label: string, to: Hex, data: Hex, value?: bigint, gas = 1_500_000n) {
+  async function act(label: string, to: Hex, data: Hex, value?: bigint, gasCeiling = 1_500_000n) {
     const account = owner(), provider = getWallet().provider;
     if (!provider) throw new Error("Connect a wallet first.");
     await pub.call({ account, to, data, value });
+    // The wallet counts the whole gas limit against the EVM window, and Diana bills at least half of it, so ask for what the call needs plus a margin.
+    const [estimate, price] = await Promise.all([pub.estimateGas({ account, to, data, value }).catch(() => undefined), pub.getGasPrice()]);
+    const padded = estimate === undefined ? gasCeiling : estimate * 3n / 2n + 50_000n;
+    const gas = padded < gasCeiling ? padded : gasCeiling;
     const wallet = createWalletClient({ account, chain: diana, transport: custom(provider) });
-    const hash = await wallet.sendTransaction({ to, data, value, gas });
+    let stop = () => {};
+    const stopped = new Promise<never>((_, reject) => { stop = () => reject(new Error(`${label}: stopped waiting for the wallet. If you approve it there later it is still sent; press Refresh to see the result.`)); });
+    say(`${label}: approve it in your wallet. `, true,
+      h("span", {}, `QoreX cannot name Tripwire's contracts, so it shows an "Unknown contract call" to ${to}, and it may ask you to approve twice. It counts up to about ${qor(windowCharge(gas, price) + (value ?? 0n))} against your EVM window.`));
+    const stalled = setTimeout(() => out.append(h("div", { class: "result info" },
+      "Still waiting for the wallet. If QoreX locked itself, open it, enter your password, reconnect, and approve the request waiting there. ",
+      h("button", { class: "ghost", onclick: () => stop() }, "Stop waiting"))), 20_000);
+    let hash: Hex;
+    try { hash = await Promise.race([wallet.sendTransaction({ to, data, value, gas }), stopped]); }
+    finally { clearTimeout(stalled); }
     say(`${label}: sent, waiting for the receipt.`, true);
     const receipt = await pub.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") throw new Error(`${label}: refused on chain.`);
     const native = await nativeHash(hash);
-    say(`${label}: accepted on chain. `, true, native ? link(txUrl(native), "Open receipt (select Testnet)") : h("code", {}, hash));
+    say(`${label}: accepted on chain. `, true, native && link(txUrl(native), "Open receipt (select Testnet)"), h("div", { class: "note mono" }, hash));
     return receipt;
   }
   /** One ML-DSA-87 signature from the backup's key, valid for an hour, over the action's digest. */
@@ -202,6 +232,13 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     out.append(h("div", { class: "result info" }, "A second backup file with the treasury's address was downloaded. Keep that one; it is the file this page loads later."));
   });
 
+  another.onclick = guard(async () => {
+    try { localStorage.removeItem(storageKey()); } catch { /* nothing was stored */ }
+    rec = undefined; downloaded = false; saved.checked = false; dashboard.replaceChildren();
+    settings.forEach((el) => el.disabled = false);
+    say("Ready for a new treasury. The one you had open is untouched on Diana; its backup file opens it again below.", true);
+  });
+
   /**
    * A treasury is genuine only if the current factory's own TreasuryCreated event records it for
    * this owner on the canonical registry. What the contract at that address says about itself
@@ -236,20 +273,20 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     const r = rec;
     if (!r?.treasury) return;
     const t = r.treasury;
-    const [bal, limit, left, keys, needed, frozen, guardian, level] = await Promise.all([pub.getBalance({ address: t }), read<bigint>(t, "currentCap", [NATIVE]),
-      read<bigint>(t, "remainingAllowance", [NATIVE]), read<bigint>(t, "keyCount"), read<bigint>(t, "threshold"), read<boolean>(t, "frozen"), read<Hex>(t, "guardian"), read<number>(t, "level")]);
+    const [bal, limit, left, keys, needed, frozen, guardian, level, [setLimit]] = await Promise.all([pub.getBalance({ address: t }), read<bigint>(t, "currentCap", [NATIVE]),
+      read<bigint>(t, "remainingAllowance", [NATIVE]), read<bigint>(t, "keyCount"), read<bigint>(t, "threshold"), read<boolean>(t, "frozen"), read<Hex>(t, "guardian"), read<number>(t, "level"), read<[bigint, bigint]>(t, "caps", [NATIVE])]);
     const to = input("treasury-to", "", { placeholder: "0x…", spellcheck: "false" }), value = input("treasury-amount", "0.1", { inputmode: "decimal" });
-    const newCap = input("treasury-newcap", r.capNormal, { inputmode: "decimal" }), who = input("treasury-guardian", "", { placeholder: "0x… (empty removes the guardian)", spellcheck: "false" });
+    const newCap = input("treasury-newcap", formatEther(setLimit), { inputmode: "decimal" }), who = input("treasury-guardian", "", { placeholder: "0x… (empty removes the guardian)", spellcheck: "false" });
     const top = input("treasury-topup", "1", { inputmode: "decimal" });
     const recipient = () => { if (!isAddress(to.value.trim())) throw new Error("Enter the address to pay."); return to.value.trim() as Hex; };
-    const button = (label: string, fn: () => Promise<void>, ghost = false) =>
-      h("button", { class: ghost ? "ghost" : false, onclick: guard(async () => { await fn(); await render(); }) }, label);
+    const button = (label: string, fn: () => Promise<void>, ghost = false, disabled = false) =>
+      h("button", { class: ghost ? "ghost" : false, disabled, onclick: guard(async () => { await fn(); await render(); }) }, label);
     const pq = !!r.pqSeed;
     dashboard.replaceChildren(
       h("h3", {}, "Your treasury"), h("p", { class: "note" }, link(addrUrl(t), t)),
       h("div", { class: "grid" },
         stat("QOR held", qor(bal)),
-        stat("Everyday limit", qor(limit), `${qor(left)} left this period`),
+        stat("Everyday limit", qor(limit), frozen || level >= 2 ? `${qor(setLimit)} again once the key is active` : `${qor(left)} left this period`),
         stat("Post-quantum approval", `${needed} of ${keys}`, pq ? "key loaded from your backup" : "load your backup to sign"),
         stat("Everyday key", frozen ? "Frozen" : level >= 2 ? "Stopped" : "Active", frozen ? "lifted only by the post-quantum key" : `alarm level ${level}`),
         stat("Guardian", BigInt(guardian) ? `${guardian.slice(0, 8)}…${guardian.slice(-6)}` : "None", BigInt(guardian) ? "can freeze, cannot spend" : "no account named to freeze")),
@@ -258,13 +295,14 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
           h("div", { class: "row" },
             button("Pay with the everyday key", async () => {
               await act("Everyday-key payment", t, encodeFunctionData({ abi, functionName: "spend", args: [NATIVE, recipient(), amount(value.value)] }));
-            }),
+            }, false, frozen || level >= 2),
             button("Pay with the post-quantum key", async () => {
               const dest = recipient(), wei = amount(value.value);
               const proof = await signed(t, (n, d) => treasuryDigests.spend(t, n, d, NATIVE, dest, wei));
               await act("Post-quantum payment", t, encodeFunctionData({ abi, functionName: "spendPQ", args: [NATIVE, dest, wei, proof] }));
             }, true)),
-          h("p", { class: "note" }, "The everyday key is refused above what is left of its limit, and while frozen. The post-quantum key has no limit.")),
+          h("p", { class: "note" }, frozen || level >= 2 ? "The everyday key cannot pay while it is frozen or stopped. The post-quantum key still can, with no limit."
+            : "The everyday key is refused above what is left of its limit, and while frozen. The post-quantum key has no limit.")),
         h("div", { class: "card" }, h("h3", {}, "Freeze"),
           h("p", {}, frozen ? "The everyday key is frozen. Only the post-quantum key lifts it." : "Stop the everyday key at once, for example if you think it was stolen."),
           frozen
@@ -314,11 +352,13 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     h("div", { class: "card" },
       h("div", { class: "row" }, field("Everyday limit per period (QOR)", cap), field("Period (days)", days), field("First deposit (QOR, 0 is fine)", deposit)), problem,
       h("p", { class: "note" }, "The backup file holds the post-quantum key. Anyone with it can move everything, and without it nothing above the limit can ever move. It stays in this page's memory only and is never stored in the browser. Your account needs a registered post-quantum key and an open EVM window on QoreChain before it can send any EVM transaction."),
-      download, h("label", { for: saved.id }, saved, "I saved the file and understand that losing it locks the treasury above its limit"), create),
+      windowNote,
+      download, h("label", { for: saved.id }, saved, "I saved the file and understand that losing it locks the treasury above its limit"), create, another),
     dashboard, out,
     h("div", { class: "card" }, h("h3", {}, "Open a treasury from its backup file"),
       h("p", {}, "Connect the owner's wallet, then choose the backup downloaded after creation."), field("Backup file", load)));
   validate();
+  void sizeWindow().catch(() => windowNote.replaceChildren("Open an EVM window in QoreX large enough for every transaction you plan to send: QoreX counts each one's maximum fee, plus any QOR it sends, against the window."));
   return { element, refresh: async () => {
     rec = undefined; downloaded = false; saved.checked = false; dashboard.replaceChildren();
     settings.forEach((el) => el.disabled = false);
