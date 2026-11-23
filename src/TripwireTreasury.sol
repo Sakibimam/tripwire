@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity ^0.8.24;
+
+import {ITripwire} from "./ITripwire.sol";
+
+/// @title TripwireTreasury
+/// @notice The second-generation vault: the same two-key rule as TripwireVault, for a treasury
+/// that holds tokens and has to act on chain, not only pay out native QOR.
+///
+///   - The owner's ordinary (secp256k1) key spends native QOR and ERC-20 tokens, each inside its
+///     own cap per period. A token with no cap set cannot be spent by the ordinary key at all.
+///   - The cap tightens with the canary registry's level exactly as in TripwireVault: level 1
+///     uses the drill cap, level 2 means the ordinary key spends nothing.
+///   - Anything above a cap, any call to another contract, and every change of control needs an
+///     ML-DSA-87 signature checked by QoreChain's pqcVerify precompile.
+///
+/// There is no admin and no upgrade path.
+contract TripwireTreasury {
+    address internal constant PQC_VERIFY = 0x0000000000000000000000000000000000000a01;
+    uint256 internal constant MLDSA87_PUBKEY_LENGTH = 2592;
+    uint256 internal constant MLDSA87_SIGNATURE_LENGTH = 4627;
+    uint256 internal constant REGISTRY_GAS = 50_000;
+    uint256 public constant MAX_AUTH_LIFETIME = 7 days;
+    /// @notice Stands for native QOR wherever a token address is expected.
+    address public constant NATIVE = address(0);
+
+    bytes32 public constant ENROLL_TYPEHASH =
+        keccak256("TripwireTreasuryEnroll(uint256 chainId,address treasury,bytes32 pqKeyHash)");
+    bytes32 public constant SPEND_TYPEHASH = keccak256(
+        "TripwireTreasurySpend(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address token,address to,uint256 amount)"
+    );
+    bytes32 public constant EXECUTE_TYPEHASH = keccak256(
+        "TripwireTreasuryExecute(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address target,uint256 value,bytes32 dataHash)"
+    );
+    bytes32 public constant SET_CAP_TYPEHASH = keccak256(
+        "TripwireTreasurySetCap(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address token,uint256 capNormal,uint256 capDrill)"
+    );
+    bytes32 public constant SET_OWNER_TYPEHASH = keccak256(
+        "TripwireTreasurySetOwner(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address newOwner)"
+    );
+    bytes32 public constant CANCEL_TYPEHASH =
+        keccak256("TripwireTreasuryCancel(uint256 chainId,address treasury,uint256 nonce,uint256 deadline)");
+    bytes32 public constant ROTATE_KEY_TYPEHASH = keccak256(
+        "TripwireTreasuryRotateKey(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,bytes32 newPqKeyHash)"
+    );
+
+    /// @notice A post-quantum authorisation: the enrolled ML-DSA-87 public key, its signature
+    /// over the action's digest, and the time after which the signature is refused.
+    struct PqAuth {
+        uint256 deadline;
+        bytes pubkey;
+        bytes sig;
+    }
+
+    struct Cap {
+        uint128 normal;
+        uint128 drill;
+    }
+
+    struct Window {
+        uint64 start;
+        uint192 spent;
+    }
+
+    ITripwire public immutable registry;
+    uint256 public immutable period;
+
+    address public owner;
+    /// @notice keccak256 of the enrolled ML-DSA-87 public key. Zero until `enroll` succeeds.
+    bytes32 public pqKeyHash;
+    /// @notice Counts post-quantum authorisations; each signature is usable once.
+    uint256 public nonce;
+    /// @notice Per-asset caps for the ordinary key. NATIVE is address(0).
+    mapping(address token => Cap) public caps;
+    mapping(address token => Window) public windows;
+    uint256 private _entered;
+
+    event Deposited(address indexed from, uint256 amount);
+    event PqKeyEnrolled(bytes32 indexed pqKeyHash);
+    event PqKeyRotated(bytes32 indexed oldPqKeyHash, bytes32 indexed newPqKeyHash, uint256 nonce);
+    event OwnerChanged(address indexed oldOwner, address indexed newOwner, uint256 nonce);
+    event AuthorisationCancelled(uint256 nonce);
+    event CapSet(address indexed token, uint256 capNormal, uint256 capDrill, uint256 nonce);
+    event Spent(
+        address indexed token, address indexed to, uint256 amount, uint8 level, bool postQuantum, uint256 nonce
+    );
+    event Executed(address indexed target, uint256 value, bytes32 dataHash, uint256 nonce);
+
+    error NotOwner();
+    error NotArmed();
+    error OwnerKeyFrozen();
+    error AlreadyArmed();
+    error ZeroAddress();
+    error ZeroAmount();
+    error BadConfig();
+    error Expired();
+    error DeadlineTooFar();
+    error WrongPqKey();
+    error BadPqSignature();
+    error OverCap(uint256 requested, uint256 remaining);
+    error TransferFailed();
+    error CallFailed(bytes returnData);
+    error SelfCall();
+    error Reentrancy();
+
+    modifier nonReentrant() {
+        if (_entered == 1) revert Reentrancy();
+        _entered = 1;
+        _;
+        _entered = 0;
+    }
+
+    /// @dev Not payable: a treasury holds nothing until a post-quantum key is bound to it.
+    constructor(ITripwire registry_, address owner_, uint128 capNormal_, uint128 capDrill_, uint256 period_) {
+        if (address(registry_) == address(0) || owner_ == address(0)) revert ZeroAddress();
+        if (capDrill_ > capNormal_ || period_ == 0) revert BadConfig();
+        registry = registry_;
+        owner = owner_;
+        period = period_;
+        caps[NATIVE] = Cap(capNormal_, capDrill_);
+        emit CapSet(NATIVE, capNormal_, capDrill_, 0);
+    }
+
+    /// @notice Native deposits are refused until a post-quantum key is enrolled.
+    /// @dev ERC-20 tokens cannot be refused by the recipient. Tokens sent before enrollment are
+    /// released by nothing until a key is enrolled, and by the ordinary key only once the
+    /// post-quantum key has set a cap for that token.
+    receive() external payable {
+        if (pqKeyHash == bytes32(0)) revert NotArmed();
+        emit Deposited(msg.sender, msg.value);
+    }
+
+    // ----------------------------------------------------------------- views
+
+    /// @notice Current alarm level, read live from the registry; any failure reads as level 2.
+    function level() public view returns (uint8) {
+        (bool ok, bytes memory ret) =
+            address(registry).staticcall{gas: REGISTRY_GAS}(abi.encodeCall(ITripwire.level, ()));
+        if (!ok || ret.length != 32) return 2;
+        uint256 l = uint256(bytes32(ret));
+        return l > 2 ? 2 : uint8(l);
+    }
+
+    /// @notice What the ordinary key may spend of `token` per period at the current level.
+    function currentCap(address token) public view returns (uint256) {
+        return _capAt(token, level());
+    }
+
+    /// @notice What the ordinary key can still spend of `token` right now.
+    function remainingAllowance(address token) public view returns (uint256) {
+        uint256 cap = currentCap(token);
+        Window memory w = windows[token];
+        uint256 spent = block.timestamp >= w.start + period ? 0 : w.spent;
+        return cap > spent ? cap - spent : 0;
+    }
+
+    function enrollDigest(bytes32 pqKeyHash_) public view returns (bytes32) {
+        return keccak256(abi.encode(ENROLL_TYPEHASH, block.chainid, address(this), pqKeyHash_));
+    }
+
+    function spendDigest(address token, address to, uint256 amount, uint256 nonce_, uint256 deadline)
+        public
+        view
+        returns (bytes32)
+    {
+        return keccak256(abi.encode(SPEND_TYPEHASH, block.chainid, address(this), nonce_, deadline, token, to, amount));
+    }
+
+    function executeDigest(address target, uint256 value, bytes calldata data, uint256 nonce_, uint256 deadline)
+        public
+        view
+        returns (bytes32)
+    {
+        return keccak256(
+            abi.encode(EXECUTE_TYPEHASH, block.chainid, address(this), nonce_, deadline, target, value, keccak256(data))
+        );
+    }
+
+    function setCapDigest(address token, uint128 capNormal, uint128 capDrill, uint256 nonce_, uint256 deadline)
+        public
+        view
+        returns (bytes32)
+    {
+        return keccak256(
+            abi.encode(SET_CAP_TYPEHASH, block.chainid, address(this), nonce_, deadline, token, capNormal, capDrill)
+        );
+    }
+
+    function setOwnerDigest(address newOwner, uint256 nonce_, uint256 deadline) public view returns (bytes32) {
+        return keccak256(abi.encode(SET_OWNER_TYPEHASH, block.chainid, address(this), nonce_, deadline, newOwner));
+    }
+
+    function cancelDigest(uint256 nonce_, uint256 deadline) public view returns (bytes32) {
+        return keccak256(abi.encode(CANCEL_TYPEHASH, block.chainid, address(this), nonce_, deadline));
+    }
+
+    function rotateKeyDigest(bytes32 newPqKeyHash, uint256 nonce_, uint256 deadline) public view returns (bytes32) {
+        return keccak256(abi.encode(ROTATE_KEY_TYPEHASH, block.chainid, address(this), nonce_, deadline, newPqKeyHash));
+    }
+
+    // ------------------------------------------------------------ enrollment
+
+    /// @notice Bind the ML-DSA-87 key, once. The owner submits it with a signature from that key
+    /// over enrollDigest, and may attach the first native deposit.
+    function enroll(bytes calldata pqPubkey, bytes calldata possessionSig) external payable {
+        if (msg.sender != owner) revert NotOwner();
+        if (pqKeyHash != bytes32(0)) revert AlreadyArmed();
+        if (level() >= 2) revert OwnerKeyFrozen();
+        bytes32 h = keccak256(pqPubkey);
+        _requirePq(pqPubkey, possessionSig, enrollDigest(h));
+        pqKeyHash = h;
+        emit PqKeyEnrolled(h);
+        if (msg.value != 0) emit Deposited(msg.sender, msg.value);
+    }
+
+    // -------------------------------------------------------------- spending
+
+    /// @notice Spend native QOR (token = address(0)) or an ERC-20 with the owner's ordinary key,
+    /// inside that asset's current cap.
+    function spend(address token, address to, uint256 amount) external nonReentrant {
+        if (msg.sender != owner) revert NotOwner();
+        if (pqKeyHash == bytes32(0)) revert NotArmed();
+        if (to == address(0)) revert ZeroAddress();
+        if (amount == 0) revert ZeroAmount();
+        uint8 l = level();
+        Window memory w = windows[token];
+        if (block.timestamp >= w.start + period) w = Window(uint64(block.timestamp), 0);
+        uint256 cap = _capAt(token, l);
+        uint256 remaining = cap > w.spent ? cap - w.spent : 0;
+        if (amount > remaining) revert OverCap(amount, remaining);
+        w.spent += uint192(amount);
+        windows[token] = w;
+        emit Spent(token, to, amount, l, false, nonce);
+        _send(token, to, amount);
+    }
+
+    /// @notice Spend any amount of any asset with an ML-DSA-87 signature. Anyone may submit it.
+    function spendPQ(address token, address to, uint256 amount, PqAuth calldata auth) external nonReentrant {
+        if (to == address(0)) revert ZeroAddress();
+        if (amount == 0) revert ZeroAmount();
+        uint256 n = _usePq(auth, spendDigest(token, to, amount, nonce, auth.deadline));
+        emit Spent(token, to, amount, level(), true, n);
+        _send(token, to, amount);
+    }
+
+    /// @notice Call another contract from the treasury (stake, swap, vote, approve) with an
+    /// ML-DSA-87 signature over the exact target, value and calldata. The ordinary key can never
+    /// do this: a call can move any asset, so no cap could bound it.
+    /// @dev The treasury cannot call itself, so every change of its own state goes through the
+    /// function written for it.
+    function executePQ(address target, uint256 value, bytes calldata data, PqAuth calldata auth)
+        external
+        nonReentrant
+        returns (bytes memory ret)
+    {
+        if (target == address(0)) revert ZeroAddress();
+        if (target == address(this)) revert SelfCall();
+        uint256 n = _usePq(auth, executeDigest(target, value, data, nonce, auth.deadline));
+        emit Executed(target, value, keccak256(data), n);
+        bool ok;
+        (ok, ret) = target.call{value: value}(data);
+        if (!ok) revert CallFailed(ret);
+    }
+
+    // --------------------------------------------------------------- control
+
+    /// @notice Set the ordinary key's caps for one asset. Only with a post-quantum signature.
+    function setCapPQ(address token, uint128 capNormal, uint128 capDrill, PqAuth calldata auth) external {
+        if (capDrill > capNormal) revert BadConfig();
+        uint256 n = _usePq(auth, setCapDigest(token, capNormal, capDrill, nonce, auth.deadline));
+        caps[token] = Cap(capNormal, capDrill);
+        emit CapSet(token, capNormal, capDrill, n);
+    }
+
+    /// @notice Replace the owner. Only with a post-quantum signature.
+    function setOwnerPQ(address newOwner, PqAuth calldata auth) external {
+        if (newOwner == address(0)) revert ZeroAddress();
+        uint256 n = _usePq(auth, setOwnerDigest(newOwner, nonce, auth.deadline));
+        emit OwnerChanged(owner, newOwner, n);
+        owner = newOwner;
+    }
+
+    /// @notice Void every authorisation signed for the current nonce by using the nonce up.
+    function cancelPQ(PqAuth calldata auth) external {
+        emit AuthorisationCancelled(_usePq(auth, cancelDigest(nonce, auth.deadline)));
+    }
+
+    /// @notice Replace the post-quantum key. The current key authorises the change and the new
+    /// key proves possession by signing enrollDigest.
+    function rotateKeyPQ(bytes calldata newPqPubkey, bytes calldata newKeyPossessionSig, PqAuth calldata auth)
+        external
+    {
+        bytes32 newHash = keccak256(newPqPubkey);
+        uint256 n = _usePq(auth, rotateKeyDigest(newHash, nonce, auth.deadline));
+        _requirePq(newPqPubkey, newKeyPossessionSig, enrollDigest(newHash));
+        emit PqKeyRotated(pqKeyHash, newHash, n);
+        pqKeyHash = newHash;
+    }
+
+    // -------------------------------------------------------------- internal
+
+    function _capAt(address token, uint8 l) internal view returns (uint256) {
+        if (l == 0) return caps[token].normal;
+        if (l == 1) return caps[token].drill;
+        return 0;
+    }
+
+    function _usePq(PqAuth calldata auth, bytes32 digest) internal returns (uint256 usedNonce) {
+        bytes32 enrolled = pqKeyHash;
+        if (enrolled == bytes32(0)) revert NotArmed();
+        if (block.timestamp > auth.deadline) revert Expired();
+        if (auth.deadline - block.timestamp > MAX_AUTH_LIFETIME) revert DeadlineTooFar();
+        if (keccak256(auth.pubkey) != enrolled) revert WrongPqKey();
+        _requirePq(auth.pubkey, auth.sig, digest);
+        usedNonce = nonce;
+        nonce = usedNonce + 1;
+    }
+
+    function _requirePq(bytes calldata pqPubkey, bytes calldata pqSig, bytes32 digest) internal view {
+        if (pqPubkey.length != MLDSA87_PUBKEY_LENGTH || pqSig.length != MLDSA87_SIGNATURE_LENGTH) {
+            revert BadPqSignature();
+        }
+        (bool ok, bytes memory ret) = PQC_VERIFY.staticcall(
+            abi.encodeWithSignature("pqcVerify(bytes,bytes,bytes)", pqPubkey, pqSig, abi.encodePacked(digest))
+        );
+        // Fail closed: a missing precompile, a revert or anything but an exact `true` is a refusal.
+        if (!ok || ret.length != 32 || uint256(bytes32(ret)) != 1) revert BadPqSignature();
+    }
+
+    function _send(address token, address to, uint256 amount) internal {
+        if (token == NATIVE) {
+            (bool sent,) = to.call{value: amount}("");
+            if (!sent) revert TransferFailed();
+            return;
+        }
+        // Tokens that return nothing are accepted; an address with no code is not.
+        (bool ok, bytes memory ret) = token.call(abi.encodeWithSignature("transfer(address,uint256)", to, amount));
+        if (!ok || token.code.length == 0 || (ret.length != 0 && (ret.length != 32 || uint256(bytes32(ret)) != 1))) {
+            revert TransferFailed();
+        }
+    }
+}
