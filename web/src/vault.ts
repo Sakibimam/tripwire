@@ -122,7 +122,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     download.textContent = "Download backup with vault address";
     fields.forEach((input) => input.disabled = true);
     await renderDashboard();
-    message("Vault created. Download and save the updated backup containing the vault address, then confirm you saved it before enrolling. The initial backup alone cannot restore this vault.", true);
+    out.append(h("div", { class: "result info" }, "Vault created. Download and save the updated backup containing the vault address, then confirm you saved it before enrolling. The initial backup alone cannot restore this vault."));
   });
   async function verify(b: VaultRecord) {
     if (!b.vault) return;
