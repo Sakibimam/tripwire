@@ -1,4 +1,4 @@
-import { h, sectionHeading } from "./dom";
+import { h } from "./dom";
 import { previewEverydayPayment, sampleAmounts, startingBalance, type Condition, type SampleAmount } from "./example-policy";
 import "./spending-example.css";
 
@@ -27,6 +27,7 @@ export function spendingExample(boundDetails: HTMLDetailsElement) {
     const condition = situation.value as Condition;
     const { permitted, cap, balanceLeft, allowanceLeft } = previewEverydayPayment(condition, payment);
     const key = condition === "quiet" ? "The copied key" : "Your everyday key";
+    result.dataset.outcome = permitted ? "allowed" : "refused";
     headline.textContent = `${key} ${permitted ? "could pay" : "can’t pay"} ${payment} QOR.`;
     balance.textContent = `${balanceLeft} QOR`;
     available.textContent = `${allowanceLeft} QOR`;
@@ -41,12 +42,16 @@ export function spendingExample(boundDetails: HTMLDetailsElement) {
   }
   situation.addEventListener("change", update);
   update();
-  return h("section", { id: "loss", class: "example-section", tabindex: "-1" },
-    sectionHeading("Can the everyday key pay?", `Start with ${startingBalance} test coins (QOR) in the vault and a fresh allowance of 1 QOR for a 24-hour period.`),
-    h("div", { class: "example-form" },
+  return h("section", { id: "loss", class: "example-section", tabindex: "-1", "aria-labelledby": "example-title" },
+    h("div", { class: "example-intro" }, h("p", { class: "kicker" }, "Payment example"),
+      h("h2", { id: "example-title" }, "Can the everyday key pay?"),
+      h("p", { class: "sub" }, `Start with ${startingBalance} test coins (QOR). The everyday key has a fresh allowance of 1 QOR for this 24-hour period. Try changing the amount or the situation.`),
+      h("div", { class: "allowance-strip", "aria-hidden": "true" }, ...Array.from({ length: startingBalance }, () => h("i"))),
+      h("p", { class: "strip-caption" }, "Starting allowance: 1 of 10 QOR")),
+    h("div", { class: "example-workspace" }, h("div", { class: "example-form" },
       h("div", { class: "example-fields" },
         h("div", {}, h("label", { for: situation.id }, "What happened?"), situation), amounts),
       result),
     h("p", { class: "example-footnote" }, "Each choice is a separate example, not a second payment."),
-    boundDetails);
+    boundDetails));
 }

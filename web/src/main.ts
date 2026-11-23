@@ -8,7 +8,7 @@ import { abi, addr, addrUrl, diana, digests, nativeHash, proofSteps, pub, qor, r
 import { breakDrill } from "./drill";
 import { realVault } from "./vault";
 import { h, link, sectionHeading, type Child } from "./dom";
-import { introduction, pageIndex, readiness } from "./editorial";
+import { docsEntry, docsHome, introduction, keyRules, pageIndex, readiness } from "./editorial";
 import { spendingExample } from "./spending-example";
 import { payments } from "./payment-records";
 
@@ -329,7 +329,8 @@ function proofTable(part: string) {
 
 function keyReceipts() {
   return h("section", { id: "two-receipts", class: "receipts-section" },
-    sectionHeading("Testnet payment receipts", "These payments were attempted from the same Diana sandbox vault after its registry accepted a break proof."),
+    h("div", { class: "receipt-intro" }, h("p", { class: "kicker" }, "Testnet receipts"),
+      sectionHeading("Two payments after the freeze.", "These are recorded transactions, not examples. After a public break proof in one Diana sandbox vault, the everyday key couldn’t send even a small payment. The separate key still could.")),
     h("ul", { class: "payments" }, ...payments.map(p => {
       const s = proofSteps.find(step => step.tx === p.hash)!;
       const title = (accepted: boolean) => `${p.amount} QOR ${accepted ? "sent" : "refused"}`;
@@ -408,14 +409,17 @@ document.getElementById("app")!.append(
   h("a", { class: "skip-link", href: "#main" }, "Skip to content"),
   h("header", { class: "top" },
     h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
-    h("span", { class: "network-id" }, "Testnet demo")),
+    h("nav", { class: "top-links", "aria-label": "Site navigation" },
+      h("a", { href: "#two-receipts" }, "Receipts"), h("a", { href: docsHome }, "Docs")),
+    h("span", { class: "network-id" }, "Diana testnet")),
   h("main", { id: "main" },
-    introduction(), spendingExample(exposureDetails()),
+    introduction(), h("div", { class: "page-content" },
+    spendingExample(exposureDetails()), keyRules(),
+    h("div", { id: "evidence" }, keyReceipts(), receiptHistory),
+    docsEntry(),
     h("div", { class: "library" },
-      h("div", { class: "library-heading" }, h("h2", {}, "Details and tools"), h("a", { href: "./guide.html" }, "Read the technical guide")),
-      h("details", { class: "shelf", id: "evidence" }, h("summary", {}, "See the testnet receipts"), keyReceipts(), receiptHistory),
       h("details", { class: "shelf" }, h("summary", {}, "What Tripwire can and can’t protect"), readiness(REPO)),
-      tools)),
+      tools))),
   h("footer", {},
     h("p", {}, "Tripwire · QoreChain Diana testnet"),
     h("div", {}, link(REPO, "Source code"), link(SESSION, "Request changes"))));
