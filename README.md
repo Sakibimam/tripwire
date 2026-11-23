@@ -134,6 +134,8 @@ keys with a threshold, replacing a lost key, replacing the owner from any accoun
 other contracts approved by the post-quantum keys.
 [docs/TREASURY_APP_RUN.md](docs/TREASURY_APP_RUN.md) lists 16 transactions sent from the page and 6 refusals it
 stopped before sending, with a stand-in wallet, a stand-in token and a stand-in staking contract.
+The same file records two walks of the page with the real QoreX extension, 28 accepted transactions in all,
+as an independent tester reported them.
 The page signs only with keys loaded into one browser.
 
 ## Live on the Diana testnet (chain 9800)

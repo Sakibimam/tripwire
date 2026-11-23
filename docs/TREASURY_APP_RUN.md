@@ -49,3 +49,32 @@ The explorer opens on Mainnet; choose Testnet at its top to see a receipt.
 
 Not shown here: a call to any real protocol, a token other than the stand-in, more than two keys signing together, keys held
 in different browsers, and the QoreX extension itself.
+
+## Walks with the real QoreX extension
+
+Two walks of the same page were done by a separate tester with the QoreX wallet extension, on
+another treasury, `0x39d04737b0855fC5DC83C0F2c6B3432f963e9677`, created through the same factory.
+They are recorded here as the tester reported them. The individual transaction hashes are not
+listed in this file; they are in that treasury's history on Diana.
+
+| Build | Transactions | What was done with QoreX |
+| --- | --- | --- |
+| `7c62031` | 15, all status 1 | A token limit, everyday and post-quantum token payments, a payment over the limit refused in the page, a token deposit, a second key, 1 to 2 keys required, a payment signed by both, a payment refused with one key loaded, back to 1, removing a lost key with the other key alone, a replacement key, and the owner replaced and restored from a session that was not the owner. About 1.9 QOR of the EVM window was used; adding a key and the two-signature payment were the largest at about 0.48M gas each. |
+| `5ef19ac` | 13, all status 1 | The wallet's token balance message, minting the stand-in token to the wallet, a token deposit, both contract calls (approve, then stake 10 tokens; the staking contract recorded 10 for the treasury), a backup read back, 2 of 3 keys, and the owner replaced from a second account `0x187d80c08381058e4aa2e97a31aCCb4F687cb9d4` and back. |
+
+After the second walk the treasury needs 2 of 3 keys, its owner is the first account again, and it
+holds about 0.11 QOR and 84 stand-in tokens.
+
+What the walks found, and what the page does now:
+
+- A new key was enrolled although its backup download had not been saved. The page now enrolls a
+  key only after its backup file has been loaded back.
+- Switching accounts closed the treasury one way and dropped the loaded keys the other way. The
+  treasury now stays open with its keys in both directions.
+- QoreX shows a token deposit as a token transfer with one approval, not as an unknown contract
+  call. The page's note now says that.
+
+Not done with QoreX: a wallet error while a request is still pending (QoreX kept the request and
+gave no error), a network change (QoreX only switches by moving to mainnet in developer mode), the
+owner being changed behind the page's back before a deposit, "Stop showing" on an unreadable
+token, and the two changes above, which were made after the walks.
