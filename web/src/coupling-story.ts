@@ -106,6 +106,17 @@ export function couplingStory() {
     window.scrollBy({ top: r.top - offset, behavior: reduced.matches ? "instant" : "smooth" });
   });
   film.addEventListener("loadeddata", seek);
+  story.addEventListener("focusin", e => {
+    const target = e.target;
+    if (!narrow.matches || !(target instanceof HTMLAnchorElement) || !target.closest(".coupling-chapter")) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement !== target || !target.matches(":focus-visible")) return;
+      const r = target.getBoundingClientRect();
+      const top = plate.offsetHeight + 8;
+      const delta = r.top < top ? r.top - top : Math.max(0, r.bottom - window.innerHeight + 8);
+      if (delta) window.scrollBy({ top: delta, behavior: "instant" });
+    });
+  });
   film.addEventListener("seeked", seek);
   film.addEventListener("error", () => { if (film.hasAttribute("src")) { failed = true; film.classList.remove("has-frame"); } });
   reduced.addEventListener("change", resetMedia);

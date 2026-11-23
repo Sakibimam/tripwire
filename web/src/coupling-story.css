@@ -66,5 +66,13 @@
   .story-imprint i { display: none; }
   .path-label span { font-size: 8px; }
 }
-@media (max-height: 540px) { .coupling-plate { position: relative; top: auto; } }
+@media (max-width: 800px) and (max-height: 540px) {
+  .coupling-media { height: 23svh; min-height: 0; margin: 4px 0; }
+  .plate-heading { inset-block-start: 7px; }
+  .plate-ruler { bottom: 5px; }
+  .coupling-plate figcaption { padding-block: 4px; }
+  .path-label { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
+  .path-label strong { font-size: 11px; }
+  .coupling-chapter { scroll-margin-top: calc(23svh + 100px); }
+}
 @media (prefers-reduced-motion: reduce) { .coupling-media video { display: none; } }
