@@ -162,7 +162,7 @@ details[open] > summary { margin-bottom: 20px; }
 #real-vault .row { align-items: start; gap: 20px; margin-bottom: 18px; }
 #real-vault .row > div { flex: 1 1 160px; }
 #real-vault label { font-size: 12px; }
-#real-vault .card > label { margin: 19px 0; max-width: 850px; line-height: 1.8; cursor: pointer; }
+#real-vault .card > label { margin: 19px 0; max-width: 850px; min-height: 44px; padding: 8px 0; line-height: 1.8; cursor: pointer; }
 input[type="checkbox"] { width: 17px; height: 17px; min-height: 17px; padding: 0; accent-color: var(--primary-action); }
 #real-vault .card > button { margin-right: 8px; }
 #real-vault .card > .result:empty, #real-vault .log:empty { display: none; }
