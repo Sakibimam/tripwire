@@ -7,20 +7,9 @@ import { generatePrivateKey, privateKeyToAccount, sign } from "viem/accounts";
 import { abi, addr, addrUrl, diana, digests, nativeHash, proofSteps, pub, qor, reason, txUrl } from "./chain";
 import { breakDrill } from "./drill";
 import { realVault } from "./vault";
+import { h, link, sectionHeading, type Child } from "./dom";
+import { hero, pageIndex, readiness } from "./editorial";
 
-// ---------------------------------------------------------------- tiny DOM helpers
-type Child = Node | string | null | undefined | false;
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...kids: Child[]): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v as EventListener);
-    else if (v === true) el.setAttribute(k, "");
-    else if (v !== false && v != null) el.setAttribute(k, String(v));
-  }
-  for (const c of kids) if (c) el.append(c);
-  return el;
-}
-const link = (href: string, text: string) => h("a", { href, target: "_blank", rel: "noreferrer" }, text);
 const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
 const read = <T>(address: Hex, functionName: string, args: unknown[] = []) =>
   pub.readContract({ address, abi, functionName, args } as never) as Promise<T>;
@@ -50,7 +39,7 @@ const liveStatus = h("div");
 const statusBox = h("div", {}, liveStatus,
   h("p", { class: "note" }, "Read live from Diana (chain 9800). Vault ", link(addrUrl(addr.vault), short(addr.vault)), ", registry ", link(addrUrl(addr.registry), short(addr.registry)), "."));
 const levelNames = [
-  ["Normal", "Both canary keys are intact. The ordinary key spends up to the full cap."],
+  ["Normal", "No break proof has been accepted. The ordinary key can spend within its configured cap."],
   ["Drill curve broken", "Rehearsal registries only: someone revealed the 40-bit drill key. The ordinary key's cap drops."],
   ["secp256k1 broken", "The key nobody holds has signed. The ordinary key is frozen; only ML-DSA-87 moves funds."],
 ];
@@ -339,7 +328,7 @@ function proofTable(part: string) {
 function keyReceipts() {
   const steps = proofSteps.filter((s) => s.part === "B").slice(9, 11);
   return h("section", { id: "two-receipts", class: "receipts-section" },
-    sectionHeading("02", "VERIFY", "The two receipts that matter", "Real level-2 transactions in a sandbox. The explorer opens on Mainnet: choose Testnet at the top to load these receipts. Status is read live from Diana using the EVM hash."),
+    sectionHeading("02", "EVIDENCE", "Two keys. Two receipts.", "In the same level-2 rehearsal vault, the ordinary key could not move even 0.001 QOR. The post-quantum key released 1.5 QOR. Both results are recorded on Diana."),
     h("div", { class: "grid" }, ...steps.map((s, i) => {
       const label = (accepted: boolean) => accepted ? "status 1, accepted" : "status 0, refused";
       const status = h("div", { class: `result ${s.status === "success" ? "ok" : "no"}`, role: "status" }, `${label(s.status === "success")} (recorded; checking live…)`);
@@ -348,7 +337,8 @@ function keyReceipts() {
         status.className = `result ${accepted ? "ok" : "no"}`;
         status.textContent = `${label(accepted)} · live from Diana`;
       }).catch(() => { status.textContent = `${label(s.status === "success")} (recorded)`; });
-      return h("div", { class: "card" }, h("h3", {}, `B${i + 10} · ${i === 0 ? "Ordinary key refused" : "ML-DSA-87 still releases funds"}`),
+      return h("div", { class: "card receipt" }, h("div", { class: "receipt-id" }, h("span", {}, `RECEIPT B.${i + 10}`), "DIANA / SANDBOX"),
+        h("h3", {}, i === 0 ? "Ordinary key refused" : "Post-quantum payment released"),
         status, h("p", {}, s.what), s.reason ? h("p", { class: "note" }, s.reason) : null,
         h("p", { class: "note" }, "EVM hash: ", h("code", {}, s.tx)),
         s.nativeTx ? link(txUrl(s.nativeTx), "Open receipt · select Testnet") : null);
@@ -362,7 +352,7 @@ function qanaryComparison() {
     ["Lowest rung", "A 40-bit drill curve your browser breaks in about a second; sandbox registries only.", "secp160r1 (160-bit)."],
     ["Scope", "One vault for native QOR with one owner key. Smaller on purpose.", "Broader: ERC-7579 account modules, Safe owner module, per-asset caps, passkeys."],
   ];
-  return h("section", { class: "comparison-section" }, sectionHeading("07", "COMPARE", "What is new next to Qanary"),
+  return h("section", { class: "comparison-section" }, sectionHeading("A", "TECHNICAL NOTES", "How Tripwire differs from Qanary"),
     h("div", { class: "tablewrap", tabindex: "0", role: "region", "aria-label": "Tripwire and Qanary comparison" }, h("table", {},
       h("thead", {}, h("tr", {}, ...["", "Tripwire", "Qanary"].map((s) => h("th", {}, s)))),
       h("tbody", {}, ...rows.map((row) => h("tr", {}, ...row.map((s) => h("td", {}, s))))))),
@@ -383,62 +373,44 @@ function worstCase() {
 }
 
 // ---------------------------------------------------------------- page
-const sectionHeading = (number: string, label: string, title: string, copy?: string) =>
-  h("div", { class: "section-heading" },
-    h("div", { class: "eyebrow" }, h("span", {}, number), label),
-    h("h2", {}, title), copy ? h("p", { class: "sub" }, copy) : null);
 
 const ownVaultHeading = ownVault.element.querySelector(":scope > h2")!;
 ownVault.element.prepend(h("div", { class: "section-heading" },
-  h("div", { class: "eyebrow" }, h("span", {}, "05"), "CREATE · TESTNET ONLY"), ownVaultHeading));
+  h("div", { class: "eyebrow" }, h("span", {}, "04.C"), "TESTNET VAULT"), ownVaultHeading));
 
 document.getElementById("app")!.append(
   h("a", { class: "skip-link", href: "#main" }, "Skip to content"),
   h("header", { class: "top" },
-    h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "tripwire", h("span", { class: "brand-dot", "aria-hidden": "true" }, ".")),
-    h("nav", { "aria-label": "Main navigation" }, h("a", { href: "#vault" }, "The vault"), h("a", { href: "#try" }, "Try it yourself"), h("a", { href: "#two-receipts" }, "The evidence")), walletBtn),
+    h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
+    h("span", { class: "network-id" }, "Diana testnet"),
+    h("nav", { class: "header-nav", "aria-label": "Main navigation" }, h("a", { href: "#loss" }, "How it works"), h("a", { href: "#two-receipts" }, "Evidence"), h("a", { href: "#real-vault" }, "Open a vault")), walletBtn),
   h("main", { id: "main" },
-    walletStatus,
-    h("div", { class: "hero buyer-hero" },
-      h("div", { class: "hero-copy" },
-        h("div", { class: "eyebrow" }, h("span", { class: "signal", "aria-hidden": "true" }), "A POST-QUANTUM TREASURY · QORECHAIN"),
-        h("h1", {}, "Limit what a compromised treasury key ", h("em", {}, "can spend.")),
-        h("p", { class: "lede" }, "For the treasury lead of a DAO or protocol holding funds on QoreChain. Your ordinary (secp256k1) key keeps paying day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs your ML-DSA-87 key, checked by QoreChain's own pqcVerify precompile. The moment anyone proves on chain that secp256k1 is broken, the ordinary key drops to zero."),
-        h("div", { class: "hero-actions" }, h("a", { class: "button-link", href: "#try" }, "Explore the live demo", h("span", { "aria-hidden": "true" }, "↗")), h("a", { class: "text-link", href: "#real-vault" }, "Create testnet vault", h("span", { "aria-hidden": "true" }, "↓"))),
-        h("p", { class: "hero-note" }, "Diana testnet only. No wallet needed to explore.")),
-      h("figure", { class: "policy-figure" },
-        h("div", { class: "figure-top" }, h("span", {}, "THE TRIPWIRE PRINCIPLE"), h("span", {}, "FIG. 01")),
-        h("div", { class: "orbit", "aria-hidden": "true" }, h("div", { class: "orbit-ring ring-two" }), h("div", { class: "orbit-ring ring-one" }),
-          h("div", { class: "orbit-axis axis-h" }), h("div", { class: "orbit-axis axis-v" }),
-          h("span", { class: "orbit-node node-one" }), h("span", { class: "orbit-node node-two" }),
-          h("div", { class: "vault-seal" }, h("img", { src: "./icon.svg", alt: "" }))),
-        h("figcaption", {}, h("span", { class: "figure-kicker" }, "LESS TRUST. TIGHTER RULES."), h("p", {}, "A public proof changes", h("br"), h("em", {}, "what a key can do."))),
-        h("div", { class: "figure-bottom" }, h("span", {}, "secp256k1"), h("span", { "aria-hidden": "true" }, "→"), h("span", {}, "ML-DSA-87")))),
-    h("div", { class: "principle-strip" }, h("span", {}, "Built for the moment trust changes."), h("span", {}, "Public canaries"), h("span", {}, "On-chain enforcement"), h("span", {}, "Native pqcVerify")),
+    walletStatus, hero(), pageIndex(),
     worstCase(),
     keyReceipts(),
     h("section", { id: "proof", class: "proof-section" },
       h("details", {}, h("summary", {}, `All ${proofSteps.length} receipts`),
         h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots. The explorer opens on Mainnet: click Testnet at its top once and the receipts load. The hash under each link is the EVM hash, for cast receipt or any RPC.`),
         h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B"))),
+    readiness(REPO),
     h("section", { id: "vault", class: "vault-section" },
-      sectionHeading("03", "OBSERVE", "The vault, in the open.", "The alarm level only ever goes up. On this registry the one thing that raises it is a signature from the secp256k1 key nobody holds. No admin, no oracle."),
+      sectionHeading("04.A", "TESTNET TOOLS", "Read the vault.", "See the current allowance and enrolled key on Diana. The canonical registry skips the drill level: it freezes ordinary spending only after a valid secp256k1 canary proof."),
       h("div", { class: "live-label" }, h("span", { class: "signal", "aria-hidden": "true" }), "LIVE READS", h("span", {}, "DIANA / CHAIN 9800")), statusBox),
     h("section", { id: "try", class: "demo-section" },
-      sectionHeading("04", "EXPLORE", "Don't take our word for it.", "Each button asks the deployed contracts on Diana what they would do. Nothing is sent and nothing is mocked: the answers are the contracts' own."),
+      sectionHeading("04.B", "READ-ONLY LAB", "Ask before you sign.", "Check a proposed payment, inspect signature verification or run the browser drill. These experiments do not send transactions."),
       h("div", { class: "section-aside" }, "Three experiments. No wallet. No funds at risk."),
       h("div", { class: "grid" }, tryClassical(), tryForge(), tryDrill())),
     ownVault.element,
     h("section", { id: "sandbox", class: "sandbox-section" },
-      sectionHeading("06", "REHEARSE", "Your keys. Your own fire drill.", "A sandbox is a private registry and vault. Its drill rung is the real one; its secp256k1 rung is a key your browser holds, so you can rehearse level 2 without touching anyone else's vault."), sandboxBox),
+      sectionHeading("04.D", "REHEARSAL", "Run a testnet fire drill.", "A sandbox has its own registry and vault. You hold its rehearsal canary key, so you can trip the final alarm without touching another vault."), sandboxBox),
     qanaryComparison(),
-    h("section", { class: "claims-section" }, sectionHeading("08", "UNDERSTAND", "Clear boundaries. No magic."),
+    h("section", { class: "claims-section" }, sectionHeading("B", "TECHNICAL NOTES", "What the canary can tell you."),
       h("div", { class: "grid" },
-        h("div", { class: "card" }, h("h3", {}, "It reacts to a public break"), h("p", {}, "Tripwire trips when someone submits proof that a canary key was broken. It cannot see an attacker who breaks secp256k1 and stays quiet; the bounty-style canary is an incentive to show up, not a detector.")),
-        h("div", { class: "card" }, h("h3", {}, "Nobody chose the keys"), h("p", {}, "Both canary public keys come from hashing a public phrase, so no one ever held a private key for them. The contract re-derives them on chain.")),
+        h("div", { class: "card" }, h("h3", {}, "It needs public proof"), h("p", {}, "A valid canary proof changes the registry level. Losing an individual treasury key does not. Tripwire does not monitor wallets or send theft alerts.")),
+        h("div", { class: "card" }, h("h3", {}, "The keys have public origins"), h("p", {}, "The canonical canary public keys are derived from published phrases, not chosen by an operator. The registry can verify that derivation on chain.")),
         h("div", { class: "card" }, h("h3", {}, "Any contract can read it"), h("p", {}, "The registry exposes one function, level(). The example bridge pauses operator releases at level 2 while depositors can still withdraw. ", link(addrUrl(addr.bridge), "See it"), "."))))),
   h("footer", {},
-    h("div", { class: "footer-brand" }, h("img", { src: "./icon.svg", alt: "" }), "tripwire", h("span", {}, "Ready for a change in the rules.")),
+    h("div", { class: "footer-brand" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire", h("span", {}, "Treasury controls on QoreChain")),
     h("div", { class: "footer-bottom" }, h("p", {}, "Built for Build Before Q-Day on QoreChain Diana.", h("br"), "Testnet only. Unaudited by a third party."),
       h("div", {}, link(REPO, "Source & threat model ↗"), link(SESSION, "Request changes ↗")))));
 

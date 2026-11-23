@@ -24,7 +24,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
       catch { localStorage.removeItem(key); }
     }
   } catch { /* storage unavailable */ }
-  const root = h("section", { id: "real-vault" }, h("h2", {}, "Open a real vault"));
+  const root = h("section", { id: "real-vault" }, h("h2", {}, "Open a testnet vault."));
   const out = h("div", { class: "log", role: "status", "aria-live": "polite" });
   const dashboard = h("div");
   const normal = h("input", { id: "vault-normal", value: "1", inputmode: "decimal" });
