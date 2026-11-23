@@ -109,18 +109,20 @@ else) and what a treasury needs on top:
 - M of N post-quantum keys, and a second key as a backup;
 - the first key bound at creation, with its signature covering every setting.
 
-`TripwireTreasuryFactory` creates treasuries and rehearsal registries. `scripts/watch.ts` reads
+`TripwireTreasuryFactory` creates treasuries and rehearsal registries. It accepts a production
+treasury only on the canonical registry and a rehearsal only on a registry it made itself. `scripts/watch.ts` reads
 a treasury's events, posts alerts to a webhook and can freeze as the guardian. It is a script
 someone has to keep running, not a hosted service.
 
 | | Diana address |
 |---|---|
 | TripwireTreasury | `0x8526b5e38e2118a62bbaeb49043c4357f7845c4a` |
-| TripwireTreasuryFactory | `0xc0e3aa7730f4c92b567aae382c78d6ab772cb065` |
+| TripwireTreasuryFactory | `0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0` |
 
-[docs/TREASURY_PROOF.md](docs/TREASURY_PROOF.md) records 52 transactions against it: 33 on the
-treasury above, and 19 on a rehearsal treasury showing a watcher-driven guardian freeze and the
-alarm levels. Not covered: no recovery if every post-quantum key is lost, the period is fixed at
+[docs/TREASURY_PROOF.md](docs/TREASURY_PROOF.md) records 58 transactions: 33 on the treasury above, 19 on a
+rehearsal treasury showing a watcher-driven guardian freeze and the alarm levels (made with a
+first factory, `0xc0e3aa7730f4c92b567aae382c78d6ab772cb065`, that had no registry check), and 6
+showing what the current factory accepts and refuses. Not covered: no recovery if every post-quantum key is lost, the period is fixed at
 creation, and the token and staking contracts in the record are test stand-ins. The treasury had
 an independent attack review during development and no formal audit.
 

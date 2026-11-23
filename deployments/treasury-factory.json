@@ -1,0 +1,68 @@
+{
+  "chainId": 9800,
+  "network": "qorechain-diana",
+  "account": "0x326d18aA814546447f66fDaDce9013Ca3034aE50",
+  "canonicalRegistry": "0xb447bc409490abc64cbac98821848640dbb334fa",
+  "TripwireTreasuryFactory": {
+    "address": "0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0",
+    "deployTx": "0x1afd0d7dd797024524b4af5f5a3bd30ac587834a260ab57f233d8d83eb3d7b8e",
+    "nativeTx": "0D1A6622F44E4F8DB678ECAC799CA5EF29FD8EC84EA65608813CD1026721621E"
+  },
+  "ProductionTreasury": {
+    "address": "0x84F9d7B3cB933D042e38cbc038dB1ea5425f5507"
+  },
+  "RehearsalRegistry": {
+    "address": "0x7180abD1f4E78f7740F1a09a33eFE9f53B100CA7"
+  },
+  "RehearsalTreasury": {
+    "address": "0xfF012031365DFaf0631d3d94595de9D6Fa72278a"
+  },
+  "generatedAt": "2026-11-23T11:09:47.625Z",
+  "steps": [
+    {
+      "what": "A production treasury is created on the canonical registry, with a 0.2 QOR deposit",
+      "expect": "success",
+      "status": "success",
+      "tx": "0x7d199a45b5392b269ff5d170d0c4739de034ae1b99af403d212ad81c9ccb64dd",
+      "nativeTx": "1ABEEF500AFDBEA818F4F8C815A2C0AC729AF2B4A47CAA908A759386C83A0457"
+    },
+    {
+      "what": "The factory creates a rehearsal registry",
+      "expect": "success",
+      "status": "success",
+      "tx": "0xcc9fd295421fb5a15f976c23c0ad7ae0e51ec54c0e96e2d83e2cefa1d851179a",
+      "nativeTx": "A0BD2B760F0A1BE3AFC5927E21B2470464BAD06ABE7FC6F94B2953B261D6B9CB"
+    },
+    {
+      "what": "A production treasury on that rehearsal registry is refused",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "WrongRegistry",
+      "tx": "0x8fa83820d467fa874f80a1812f2fbd26bc5f3a76e3a7aae1e1def34778377b42",
+      "nativeTx": "0B7B16E96438AF385B00BF74201091832B248A78610BD854CE01CD8D00EF8CD1"
+    },
+    {
+      "what": "A rehearsal treasury on the canonical registry is refused",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "WrongRegistry",
+      "tx": "0x08bc52bd6ef87db7549d417c5fba63edb0e541cdf48b6a081728c2b6b495091a",
+      "nativeTx": "968FAB2511FAE984D832BEFF50E494F0E892F547433A26BA73434DA83DFD61BF"
+    },
+    {
+      "what": "A rehearsal treasury on a registry this factory did not make is refused",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "WrongRegistry",
+      "tx": "0x4a09af64a9fa1747d94e53070f775940affc3113bf177be646b714d99df71173",
+      "nativeTx": "63F79FD381D2FF74F1DD1FDC60DD054AFEF3721BFC08AC05EEB0D11E9058A980"
+    },
+    {
+      "what": "A rehearsal treasury on the factory's own rehearsal registry is created",
+      "expect": "success",
+      "status": "success",
+      "tx": "0xd227f964e00f8c50ebb1b45101090c6ce74642765da8870b5f2d9956028472fc",
+      "nativeTx": "B469B76861D2289B81AB4F8E934BF4EA8C169C63F49B06F58A2E20A62A8B3DF1"
+    }
+  ]
+}
