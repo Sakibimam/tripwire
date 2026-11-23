@@ -7,7 +7,7 @@ in one session under his direction.
 |---|---|
 | Product choice | Sakib chose Tripwire from a ranked shortlist; the research behind the shortlist was AI-assisted. |
 | Contracts, tests, scripts | Written by Devin. Every claim is backed by a Foundry test or a testnet transaction in `docs/PROOF.md`. |
-| Web app | Written by Devin. |
+| Web app | Written by Devin. The two cable studies are original AI-generated editorial illustrations, not photographs of hardware or evidence of contract behavior. |
 | Testnet transactions | Sent by Devin from a testnet account funded by Sakib through the faucet. |
 | Security review | `docs/AUDIT.md` is an AI review. The QCAI audit is QoreChain's AI auditor. No human audit has been done. |
 | Documentation | Written by Devin. |
