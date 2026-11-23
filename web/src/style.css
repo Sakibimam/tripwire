@@ -30,9 +30,13 @@ button:hover:not(:disabled):not([aria-disabled="true"]), .button-link:hover { ba
 .intro p { max-width: 44ch; margin: 22px 0 26px; color: var(--text-muted); font-size: clamp(16px, 1.5vw, 20px); line-height: 1.5; text-wrap: pretty; }
 .example-link { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 27px; border-radius: 7px; background: var(--accent); color: white; font-weight: 600; text-decoration: none; }
 .example-link:hover { background: #9a321d; }
+.intro small { margin-top: 10px; font-size: 13px; color: var(--text-muted); }
 .library { margin: clamp(40px, 7vw, 88px) auto; }
+.library-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0 22px; max-width: 730px; margin: 0 auto 12px; }
+.library-heading h2 { font-size: clamp(22px, 2.5vw, 30px); }
+.library-heading a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
 .shelf { max-width: 730px; margin: 0 auto; border-bottom: 1px solid var(--border); }
-.shelf:first-child { border-top: 1px solid var(--border); }
+.library-heading + .shelf { border-top: 1px solid var(--border); }
 .shelf > summary { display: flex; justify-content: space-between; gap: 16px; align-items: center; list-style: none; padding: 20px 0; font-size: clamp(16px, 1.6vw, 20px); }
 .shelf > summary::-webkit-details-marker { display: none; }
 .shelf > summary::after { content: ""; flex: 0 0 8px; height: 8px; margin-right: 4px; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(45deg); }

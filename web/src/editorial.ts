@@ -4,8 +4,9 @@ export function introduction() {
   return h("section", { class: "intro", "aria-labelledby": "intro-title" },
     h("img", { class: "intro-keys", src: "./two-keys.svg", alt: "", width: 256, height: 114 }),
     h("h1", { id: "intro-title" }, "Limit what a stolen key can spend."),
-    h("p", {}, "Tripwire is a vault for your team’s crypto. One key pays the bills up to a limit you set. Bigger payments need a second key."),
-    h("a", { class: "example-link", href: "#loss" }, "Try a payment"));
+    h("p", {}, "Tripwire is a vault for your team’s crypto. One key approves everyday payments up to a limit each period. Spending more takes a separate key."),
+    h("a", { class: "example-link", href: "#loss", "aria-describedby": "example-safety" }, "Try a payment"),
+    h("small", { id: "example-safety" }, "No wallet needed. No money moves."));
 }
 
 export function pageIndex() {

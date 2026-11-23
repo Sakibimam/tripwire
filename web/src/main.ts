@@ -412,12 +412,13 @@ document.getElementById("app")!.append(
   h("main", { id: "main" },
     introduction(), spendingExample(exposureDetails()),
     h("div", { class: "library" },
+      h("div", { class: "library-heading" }, h("h2", {}, "Details and tools"), h("a", { href: "./guide.html" }, "Read the technical guide")),
       h("details", { class: "shelf", id: "evidence" }, h("summary", {}, "See the testnet receipts"), keyReceipts(), receiptHistory),
       h("details", { class: "shelf" }, h("summary", {}, "What Tripwire can and can’t protect"), readiness(REPO)),
       tools)),
   h("footer", {},
     h("p", {}, "Tripwire · QoreChain Diana testnet"),
-    h("div", {}, link(REPO, "Documentation"), link(SESSION, "Request changes"))));
+    h("div", {}, link(REPO, "Source code"), link(SESSION, "Request changes"))));
 
 function revealLinkedSection() {
   const target = document.getElementById(location.hash.slice(1));
