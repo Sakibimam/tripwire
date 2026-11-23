@@ -1,0 +1,480 @@
+[
+  {
+    "title": "Introduction",
+    "url": "index.html",
+    "headings": [
+      {
+        "id": "bounded-authority",
+        "title": "Bound everyday spending. Keep control separate."
+      },
+      {
+        "id": "why-tripwire",
+        "title": "The problem Tripwire addresses"
+      },
+      {
+        "id": "key-ideas",
+        "title": "Key ideas at a glance"
+      },
+      {
+        "id": "reading-path",
+        "title": "Choose your reading path"
+      }
+    ]
+  },
+  {
+    "title": "How it works",
+    "url": "how-it-works.html",
+    "headings": [
+      {
+        "id": "enroll",
+        "title": "Enrollment: bind a second key"
+      },
+      {
+        "id": "ordinary",
+        "title": "Ordinary spending: apply the live cap"
+      },
+      {
+        "id": "signal",
+        "title": "Canary signal: tighten authority"
+      },
+      {
+        "id": "pq",
+        "title": "Post-quantum authority: a separate path"
+      }
+    ]
+  },
+  {
+    "title": "Core concepts",
+    "url": "concepts.html",
+    "headings": [
+      {
+        "id": "two-keys",
+        "title": "Two keys, different authority"
+      },
+      {
+        "id": "registry",
+        "title": "Canary registry"
+      },
+      {
+        "id": "levels",
+        "title": "Alarm levels"
+      },
+      {
+        "id": "drill",
+        "title": "Drill rung"
+      },
+      {
+        "id": "closed",
+        "title": "Fail-closed is context-dependent"
+      },
+      {
+        "id": "glossary",
+        "title": "Glossary"
+      }
+    ]
+  },
+  {
+    "title": "Spending rules",
+    "url": "spending-rules.html",
+    "headings": [
+      {
+        "id": "policy",
+        "title": "Policy and configuration"
+      },
+      {
+        "id": "fixed-windows-not-rolling-limits",
+        "title": "Fixed windows, not rolling limits"
+      },
+      {
+        "id": "the-ml-dsa-87-path",
+        "title": "The ML-DSA-87 path"
+      },
+      {
+        "id": "two-different-fail-closed-rules",
+        "title": "Two different fail-closed rules"
+      }
+    ]
+  },
+  {
+    "title": "Architecture",
+    "url": "architecture.html",
+    "headings": [
+      {
+        "id": "contracts",
+        "title": "Contract responsibilities"
+      },
+      {
+        "id": "canaryregistry-itripwire",
+        "title": "CanaryRegistry → ITripwire"
+      },
+      {
+        "id": "drillcurve-rehearsal-registry",
+        "title": "DrillCurve → rehearsal registry"
+      },
+      {
+        "id": "tripwirevault-registry-pqcverify",
+        "title": "TripwireVault → registry + pqcVerify"
+      },
+      {
+        "id": "tripwirefactory-empty-vaults",
+        "title": "TripwireFactory → empty vaults"
+      },
+      {
+        "id": "routes",
+        "title": "Factory routes"
+      },
+      {
+        "id": "bridge",
+        "title": "A second reader: CanaryPausedBridge"
+      }
+    ]
+  },
+  {
+    "title": "Enrollment & recovery",
+    "url": "enrollment-recovery.html",
+    "headings": [
+      {
+        "id": "control",
+        "title": "Enrollment and control"
+      }
+    ]
+  },
+  {
+    "title": "TripwireVault",
+    "url": "reference/vault.html",
+    "headings": [
+      {
+        "id": "TripwireVault-constructor",
+        "title": "Constructor"
+      },
+      {
+        "id": "receive",
+        "title": "Native receive"
+      },
+      {
+        "id": "TripwireVault-functions",
+        "title": "Functions"
+      },
+      {
+        "id": "tripwirevault-level",
+        "title": "level READ"
+      },
+      {
+        "id": "tripwirevault-currentcap",
+        "title": "currentCap READ"
+      },
+      {
+        "id": "tripwirevault-remainingallowance",
+        "title": "remainingAllowance READ"
+      },
+      {
+        "id": "tripwirevault-enrolldigest",
+        "title": "enrollDigest READ"
+      },
+      {
+        "id": "tripwirevault-spenddigest",
+        "title": "spendDigest READ"
+      },
+      {
+        "id": "tripwirevault-setownerdigest",
+        "title": "setOwnerDigest READ"
+      },
+      {
+        "id": "tripwirevault-canceldigest",
+        "title": "cancelDigest READ"
+      },
+      {
+        "id": "tripwirevault-rotatekeydigest",
+        "title": "rotateKeyDigest READ"
+      },
+      {
+        "id": "tripwirevault-enroll",
+        "title": "enroll STATE CHANGE"
+      },
+      {
+        "id": "tripwirevault-spend",
+        "title": "spend STATE CHANGE"
+      },
+      {
+        "id": "tripwirevault-spendpq",
+        "title": "spendPQ STATE CHANGE"
+      },
+      {
+        "id": "tripwirevault-setownerpq",
+        "title": "setOwnerPQ STATE CHANGE"
+      },
+      {
+        "id": "tripwirevault-cancelpq",
+        "title": "cancelPQ STATE CHANGE"
+      },
+      {
+        "id": "tripwirevault-rotatekeypq",
+        "title": "rotateKeyPQ STATE CHANGE"
+      },
+      {
+        "id": "TripwireVault-state",
+        "title": "State, constants & getters"
+      },
+      {
+        "id": "TripwireVault-events",
+        "title": "Events"
+      },
+      {
+        "id": "TripwireVault-errors",
+        "title": "Custom errors"
+      }
+    ]
+  },
+  {
+    "title": "CanaryRegistry",
+    "url": "reference/registry.html",
+    "headings": [
+      {
+        "id": "CanaryRegistry-constructor",
+        "title": "Constructor"
+      },
+      {
+        "id": "CanaryRegistry-functions",
+        "title": "Functions"
+      },
+      {
+        "id": "canaryregistry-level",
+        "title": "level READ"
+      },
+      {
+        "id": "canaryregistry-iscanonical",
+        "title": "isCanonical READ"
+      },
+      {
+        "id": "canaryregistry-provedrillbreak",
+        "title": "proveDrillBreak STATE CHANGE"
+      },
+      {
+        "id": "canaryregistry-breakproofdigest",
+        "title": "breakProofDigest READ"
+      },
+      {
+        "id": "canaryregistry-provesecp256k1break",
+        "title": "proveSecp256k1Break STATE CHANGE"
+      },
+      {
+        "id": "canaryregistry-verifyderivation",
+        "title": "verifyDerivation READ"
+      },
+      {
+        "id": "CanaryRegistry-state",
+        "title": "State, constants & getters"
+      },
+      {
+        "id": "CanaryRegistry-events",
+        "title": "Events"
+      },
+      {
+        "id": "CanaryRegistry-errors",
+        "title": "Custom errors"
+      },
+      {
+        "id": "itripwire",
+        "title": "ITripwire interface"
+      },
+      {
+        "id": "drillcurve",
+        "title": "DrillCurve library"
+      }
+    ]
+  },
+  {
+    "title": "Factory & bridge example",
+    "url": "reference/factory.html",
+    "headings": [
+      {
+        "id": "TripwireFactory-functions",
+        "title": "Functions"
+      },
+      {
+        "id": "tripwirefactory-createvault",
+        "title": "createVault STATE CHANGE"
+      },
+      {
+        "id": "tripwirefactory-createsandbox",
+        "title": "createSandbox STATE CHANGE"
+      },
+      {
+        "id": "TripwireFactory-state",
+        "title": "State, constants & getters"
+      },
+      {
+        "id": "TripwireFactory-events",
+        "title": "Events"
+      },
+      {
+        "id": "TripwireFactory-errors",
+        "title": "Custom errors"
+      },
+      {
+        "id": "bridge-example",
+        "title": "CanaryPausedBridge example"
+      },
+      {
+        "id": "CanaryPausedBridge-constructor",
+        "title": "Constructor"
+      },
+      {
+        "id": "CanaryPausedBridge-functions",
+        "title": "Functions"
+      },
+      {
+        "id": "canarypausedbridge-deposit",
+        "title": "deposit STATE CHANGE"
+      },
+      {
+        "id": "canarypausedbridge-release",
+        "title": "release STATE CHANGE"
+      },
+      {
+        "id": "canarypausedbridge-withdraw",
+        "title": "withdraw STATE CHANGE"
+      },
+      {
+        "id": "CanaryPausedBridge-state",
+        "title": "State, constants & getters"
+      },
+      {
+        "id": "CanaryPausedBridge-events",
+        "title": "Events"
+      },
+      {
+        "id": "CanaryPausedBridge-errors",
+        "title": "Custom errors"
+      }
+    ]
+  },
+  {
+    "title": "Read-only verification",
+    "url": "verification.html",
+    "headings": [
+      {
+        "id": "public-records",
+        "title": "Public records and safe reads"
+      },
+      {
+        "id": "identify-the-deployment",
+        "title": "Identify the deployment"
+      },
+      {
+        "id": "read-the-attached-policy",
+        "title": "Read the attached policy"
+      },
+      {
+        "id": "inspect-the-recorded-transactions",
+        "title": "Inspect the recorded transactions"
+      },
+      {
+        "id": "canonical-treasury-enrollment",
+        "title": "Canonical treasury: enrollment"
+      },
+      {
+        "id": "canonical-treasury-above-cap-post-quantum-spend",
+        "title": "Canonical treasury: above-cap post-quantum spend"
+      },
+      {
+        "id": "sandbox-ordinary-authority-at-level-2",
+        "title": "Sandbox: ordinary authority at level 2"
+      },
+      {
+        "id": "sandbox-post-quantum-authority-at-level-2",
+        "title": "Sandbox: post-quantum authority at level 2"
+      }
+    ]
+  },
+  {
+    "title": "Deployments & proof ledger",
+    "url": "deployments.html",
+    "headings": [
+      {
+        "id": "network",
+        "title": "Diana network"
+      },
+      {
+        "id": "addresses",
+        "title": "Canonical deployment"
+      },
+      {
+        "id": "sandbox",
+        "title": "Recorded proof sandbox"
+      },
+      {
+        "id": "ledger",
+        "title": "Full proof ledger"
+      },
+      {
+        "id": "separate-run",
+        "title": "Separate hand-run evidence"
+      }
+    ]
+  },
+  {
+    "title": "Security & limitations",
+    "url": "security.html",
+    "headings": [
+      {
+        "id": "threat",
+        "title": "Threat model"
+      },
+      {
+        "id": "review",
+        "title": "Review status"
+      },
+      {
+        "id": "limits",
+        "title": "Honest limits"
+      },
+      {
+        "id": "tests",
+        "title": "How to interpret the tests"
+      }
+    ]
+  },
+  {
+    "title": "Frequently asked questions",
+    "url": "faq.html",
+    "headings": [
+      {
+        "id": "quiet",
+        "title": "Does Tripwire detect a quiet compromise?"
+      },
+      {
+        "id": "rolling",
+        "title": "Is the cap a rolling limit?"
+      },
+      {
+        "id": "zero",
+        "title": "Does level 2 lock all funds?"
+      },
+      {
+        "id": "drill",
+        "title": "Does the drill prove quantum capability?"
+      },
+      {
+        "id": "sender",
+        "title": "Does a PQ action have to come from the owner?"
+      },
+      {
+        "id": "lost",
+        "title": "Can the ordinary key replace a lost PQ key?"
+      },
+      {
+        "id": "chain",
+        "title": "Is the EVM window the vault’s PQ protection?"
+      },
+      {
+        "id": "production",
+        "title": "Is this production-ready or human-audited?"
+      },
+      {
+        "id": "records",
+        "title": "Can I inspect it without a wallet?"
+      }
+    ]
+  }
+]
