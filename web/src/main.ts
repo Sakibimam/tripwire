@@ -331,7 +331,7 @@ function keyReceipts() {
   return h("section", { id: "two-receipts", class: "receipts-section" },
     sectionHeading("02", "EVIDENCE", "Two keys. Two receipts.", "In the same level-2 rehearsal vault, the ordinary key could not move even 0.001 QOR. The post-quantum key released 1.5 QOR. Both results are recorded on Diana."),
     h("div", { class: "grid" }, ...steps.map((s, i) => {
-      const label = (accepted: boolean) => accepted ? "status 1, accepted" : "status 0, refused";
+      const label = (accepted: boolean) => accepted ? "EVM status 1 · accepted" : "EVM status 0 · refused";
       const status = h("div", { class: `result ${s.status === "success" ? "ok" : "no"}`, role: "status" }, `${label(s.status === "success")} (recorded; checking live…)`);
       void pub.getTransactionReceipt({ hash: s.tx as Hex }).then((receipt) => {
         const accepted = receipt.status === "success";
@@ -343,7 +343,8 @@ function keyReceipts() {
         status, h("p", {}, s.what), s.reason ? h("p", { class: "note" }, s.reason) : null,
         h("p", { class: "note" }, "EVM hash: ", h("code", {}, s.tx)),
         s.nativeTx ? link(txUrl(s.nativeTx), "Open receipt · select Testnet") : null);
-    })));
+    })),
+    h("p", { class: "sub" }, "On the explorer, select Testnet. A native transaction can say “success” even when the vault refused the payment. The EVM execution status above tells you whether the contract transferred funds."));
 }
 
 // ---------------------------------------------------------------- buyer loss bound

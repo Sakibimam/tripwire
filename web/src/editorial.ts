@@ -31,7 +31,9 @@ export function pageIndex() {
   return h("nav", { class: "page-index", "aria-label": "Field guide contents" },
     h("span", { class: "index-title" }, "Field guide"),
     ...[["01", "Spending rule", "#loss"], ["02", "Evidence", "#two-receipts"], ["03", "Readiness", "#readiness"], ["04", "Testnet tools", "#vault"]].map(
-      ([n, title, href]) => h("a", { href }, h("span", {}, n), title, arrow("↘"))));
+      ([n, title, href]) => h("a", { href }, h("span", {}, n), title, arrow("↘"))),
+    h("a", { class: "mobile-tool", href: "#try" }, h("span", {}, "04.B"), "Read-only lab", arrow("↘")),
+    h("a", { class: "mobile-tool", href: "#real-vault" }, h("span", {}, "04.C"), "Open a vault", arrow("↘")));
 }
 
 export function readiness(repo: string) {

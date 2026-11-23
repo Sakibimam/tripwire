@@ -11,9 +11,10 @@ const cases: { value: Condition; label: string; hint: string; note: string }[] =
 export function spendingExample(boundDetails: HTMLDetailsElement) {
   let condition: Condition = "routine", payment = 0.5;
   const allowed = h("strong", { class: "allowance-value" });
+  const jump = h("a", { class: "result-jump", href: "#example-result" });
   const ordinary = h("b"), why = h("span"), note = h("p", { class: "policy-note" });
   const meter = h("i", { "aria-hidden": "true" });
-  const result = h("div", { class: "policy-output", "aria-live": "polite", "aria-atomic": "true" },
+  const result = h("div", { id: "example-result", class: "policy-output", tabindex: "-1", "aria-live": "polite", "aria-atomic": "true" },
     h("div", { class: "instrument-label" }, "Available to the ordinary key"),
     h("p", { class: "allowance" }, allowed, h("span", {}, "QOR / window")),
     h("div", { class: "allowance-meter", "aria-hidden": "true" }, meter),
@@ -27,6 +28,7 @@ export function spendingExample(boundDetails: HTMLDetailsElement) {
     allowed.textContent = String(rule.cap);
     meter.style.transform = `scaleX(${rule.cap})`;
     ordinary.textContent = rule.permitted ? "Permitted" : "Refused";
+    jump.textContent = `Ordinary key: ${rule.permitted ? "permitted" : "refused"} · Details ↓`;
     why.textContent = rule.cap === 0 ? "Key frozen" : rule.permitted ? "Within cap" : "Over cap";
     note.textContent = cases.find(c => c.value === condition)!.note;
   }
@@ -44,7 +46,7 @@ export function spendingExample(boundDetails: HTMLDetailsElement) {
   return h("section", { id: "loss", class: "example-section" },
     sectionHeading("01", "SPENDING RULE", "What can the key move?", "Start with an armed vault holding 10 QOR, a 1 QOR cap per 24-hour window and nothing spent yet. Change the situation or the payment size to see which signature works."),
     h("div", { class: "example-panel" },
-      h("div", { class: "example-controls" }, situations, amounts),
+      h("div", { class: "example-controls" }, situations, amounts, jump),
       h("div", { class: "instrument" },
         h("div", { class: "instrument-head" }, h("span", {}, "Spending permission"), h("span", {}, "Local example")),
         result)),

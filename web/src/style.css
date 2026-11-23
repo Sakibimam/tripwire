@@ -55,6 +55,7 @@ h1 em { color: var(--accent-text); font-weight: inherit; }
 .page-index a { display: flex; align-items: center; gap: 12px; font-size: 13px; text-decoration: none; }
 .page-index a span:first-child { font: 10px var(--mono); color: var(--accent-text); }
 .page-index a span:last-child { color: var(--text-muted); font-size: 12px; }
+.page-index .mobile-tool { display: none; }
 section { padding: clamp(42px, 5vw, 84px) 0; border-bottom: 1px solid var(--border); }
 .section-heading { margin-bottom: 27px; }
 .eyebrow { display: flex; align-items: center; gap: 12px; color: var(--text-muted); }
@@ -212,6 +213,7 @@ footer { border-top: 1px solid var(--border); padding: 33px 0 32px; }
   .hero-study .study-frame { aspect-ratio: 1.85; }
   .page-index { grid-template-columns: 1fr 1fr; padding: 9px 0; gap: 0 18px; }
   .page-index a { min-height: 44px; }
+  .page-index .mobile-tool { display: flex; border-top: 1px dotted var(--border); }
   .page-index a span:last-child { margin-left: auto; }
   .index-title { display: none; }
   .scope-section { grid-template-columns: 1fr; gap: 18px; }
