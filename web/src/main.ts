@@ -41,7 +41,7 @@ async function busy(btn: HTMLButtonElement, f: () => Promise<void>, out?: HTMLEl
   if (btn.getAttribute("aria-disabled") === "true") return;
   btn.setAttribute("aria-disabled", "true");
   try { await f(); }
-  catch (e) { if (out) setResult(out, result("no", h("b", {}, "Could not finish. "), `${reason(e)}. Nothing was sent; try again.`)); else throw e; }
+  catch (e) { if (out) setResult(out, result("no", h("b", {}, "Could not finish. "), `${reason(e).replace(/\.+$/, "")}. Nothing was sent; try again.`)); else throw e; }
   finally { btn.removeAttribute("aria-disabled"); }
 }
 
@@ -199,11 +199,20 @@ function archiveSandbox() {
 }
 const log: HTMLElement[] = [];
 const walletStatus = liveBox();
-const walletBtn = h("button", { class: "ghost", onclick: () => busy(walletBtn, connect, walletStatus) }, "Connect wallet");
+const sandboxWalletStatus = liveBox();
+const walletBtn = h("button", { class: "ghost", onclick: () => requestConnection(walletStatus) }, "Connect wallet");
+const sandboxWalletBtn = h("button", { onclick: () => requestConnection(sandboxWalletStatus) }, "Connect wallet");
 const sandboxBox = h("div");
 
-async function connect() {
-  setResult(walletStatus, result("info", "Waiting for your wallet. Unlock QoreX or your EVM wallet, then approve the connection request there."));
+async function requestConnection(out: HTMLElement) {
+  if (walletBtn.getAttribute("aria-disabled") === "true") return;
+  sandboxWalletBtn.setAttribute("aria-disabled", "true");
+  try { await busy(walletBtn, () => connect(out), out); }
+  finally { sandboxWalletBtn.removeAttribute("aria-disabled"); }
+}
+
+async function connect(out: HTMLElement) {
+  setResult(out, result("info", "Waiting for your wallet. Unlock QoreX or your EVM wallet, then approve the connection request there."));
   provider = findProvider();
   if (!provider) throw new Error("No wallet found. Install QoreX or another EVM wallet, then reload.");
   const [a] = (await provider.request({ method: "eth_requestAccounts" })) as Hex[];
@@ -217,7 +226,7 @@ async function connect() {
   account = a;
   await ownVault.refresh();
   walletBtn.textContent = short(a);
-  setResult(walletStatus, result("ok", "Wallet connected on Diana testnet."));
+  setResult(out, result("ok", "Wallet connected on Diana testnet."));
   // A saved sandbox counts only for this account and the factory this page talks to.
   if (sandbox && (sandbox.owner.toLowerCase() !== a.toLowerCase() || sandbox.factory?.toLowerCase() !== addr.factory.toLowerCase())) sandbox = undefined;
   renderSandbox();
@@ -258,7 +267,7 @@ async function renderSandbox() {
         h("li", {}, "Add an EVM (Ethereum, coin type 60) account in QoreX; its default account is the native one and cannot send these transactions."),
         h("li", {}, "Get test QOR from the faucet, then open an EVM window of at least 5 QOR and 10 sends. QoreX counts each send's value plus its maximum fee against the window, so the seven steps use about 4 QOR of it while spending about 2."),
         h("li", {}, "QoreX shows each step as an \"unknown contract call\" with a high maximum fee. That is expected: it does not know Tripwire's contracts, and the fee actually paid is far lower.")),
-      h("button", { onclick: () => connect().catch((e) => alert(reason(e))) }, "Connect wallet")));
+      sandboxWalletBtn, sandboxWalletStatus));
     return;
   }
   const s = sandbox;
