@@ -9,6 +9,7 @@ import { breakDrill } from "./drill";
 import { realVault } from "./vault";
 import { h, link, sectionHeading, type Child } from "./dom";
 import { hero, pageIndex, readiness } from "./editorial";
+import { spendingExample } from "./spending-example";
 
 const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
 const read = <T>(address: Hex, functionName: string, args: unknown[] = []) =>
@@ -359,17 +360,16 @@ function qanaryComparison() {
     h("p", { class: "note" }, "What is new here is the chain's own verifier at ML-DSA-87, and an alarm anyone can rehearse end to end with real transactions in a sandbox where they hold the rung-2 key. ", link("https://github.com/RaYYeR220/qanary#readme", "Qanary"), " did the canary-vault idea first."));
 }
 
-function worstCase() {
-  const quiet = h("p", {}, "Compromise that stays quiet (no break proof accepted on chain): at most 2 × capNormal in any one period, then one cap per period until you move the rest with ML-DSA-87. Reading the live vault's configuration from Diana…");
+function exposureDetails() {
+  const live = h("p", {}, "Reading the canonical vault’s cap and period from Diana…");
   void Promise.all([read<bigint>(addr.vault, "capNormal"), read<bigint>(addr.vault, "period")]).then(([cap, period]) => {
-    const duration = `${Number(period) / 3600} hours`;
-    quiet.textContent = `Compromise that stays quiet (no break proof accepted on chain): at most 2 × cap per period, then 1 cap per period, until you move the rest with ML-DSA-87. With the live vault's configuration (cap ${qor(cap)}, period ${duration}) that is ${qor(2n * cap)} in any ${duration}, then ${qor(cap)} per ${duration}. A balance inside the cap can be lost entirely, and a larger one drains over successive periods if nobody acts. Windows start on a spend, not at midnight.`;
-  }).catch(() => { quiet.textContent = "Diana RPC unavailable. Compromise that stays quiet (no break proof accepted on chain): at most 2 × capNormal in any one period, then one cap per period until you move the rest with ML-DSA-87; a balance inside the cap can be lost entirely. Read capNormal() and period() from the live vault for its configuration."; });
-  return h("section", { id: "loss", class: "bounds-section" }, sectionHeading("01", "SET THE BOUND", "Worst case, in numbers"), h("div", { class: "card" }, quiet,
-    h("p", { class: "note" }, "Tripwire does not detect or alert on a quiet break. ", link(`${REPO}/blob/main/test/BoundedLoss.t.sol`, "Foundry proof of the rolling-period bound")),
-    h("p", {}, "Public break proof accepted on chain (level 2): 0 from the ordinary key, from that block on."),
-    h("p", {}, "Owner, post-quantum key and caps: the attacker can change none of them at any level. Owner and key changes need ML-DSA-87; caps and period are immutable."),
-    h("p", {}, "Anything above the cap: only an ML-DSA-87 signature.")));
+    const hours = Number(period) / 3600;
+    live.textContent = `Canonical testnet settings: ${qor(cap)} per ${hours} hours. With no public proof, up to ${qor(2n * cap)} can leave across a window boundary in a span of ${hours} hours, limited by the balance.`;
+  }).catch(() => { live.textContent = "Diana is unavailable. The live cap and period could not be read."; });
+  return h("details", { class: "exposure-detail" },
+    h("summary", {}, "How much can be lost across a window boundary?"),
+    h("p", {}, "The cap is fixed per window, not a rolling limit. Spending just before and just after a reset can take up to two caps in a span of one period. Another cap becomes available in each later period. A small vault can be emptied entirely. Windows reset on the first spend after expiry, not at midnight."),
+    live, h("p", {}, "The ordinary key cannot raise the cap or change the owner or enrolled key. ", link(`${REPO}/blob/main/test/BoundedLoss.t.sol`, "Inspect the loss-bound test ↗")));
 }
 
 // ---------------------------------------------------------------- page
@@ -386,7 +386,7 @@ document.getElementById("app")!.append(
     h("nav", { class: "header-nav", "aria-label": "Main navigation" }, h("a", { href: "#loss" }, "How it works"), h("a", { href: "#two-receipts" }, "Evidence"), h("a", { href: "#real-vault" }, "Open a vault")), walletBtn),
   h("main", { id: "main" },
     walletStatus, hero(), pageIndex(),
-    worstCase(),
+    spendingExample(exposureDetails()),
     keyReceipts(),
     h("section", { id: "proof", class: "proof-section" },
       h("details", {}, h("summary", {}, `All ${proofSteps.length} receipts`),
