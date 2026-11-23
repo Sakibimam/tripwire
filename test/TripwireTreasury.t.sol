@@ -219,6 +219,47 @@ contract TripwireTreasuryTest is Base {
         t.setCapPQ(NATIVE, 1, 2, a);
     }
 
+    // ---------------------------------------------------------------- freeze
+
+    function test_ownerFreezesOrdinaryKeyAndOnlyPqLiftsIt() public {
+        vm.prank(owner);
+        t.freeze();
+        assertEq(t.remainingAllowance(NATIVE), 0);
+        vm.prank(owner);
+        vm.expectRevert(TripwireTreasury.OwnerKeyFrozen.selector);
+        t.spend(NATIVE, alice, 1);
+        t.spendPQ(NATIVE, alice, 1 ether, _auth(t.spendDigest(NATIVE, alice, 1 ether, t.nonce(), deadline)));
+        t.unfreezePQ(_auth(t.unfreezeDigest(t.nonce(), deadline)));
+        vm.prank(owner);
+        t.spend(NATIVE, alice, 1);
+    }
+
+    function test_guardianCanFreezeAndNothingElse() public {
+        address guardian = makeAddr("guardian");
+        t.setGuardianPQ(guardian, _auth(t.setGuardianDigest(guardian, t.nonce(), deadline)));
+        vm.startPrank(guardian);
+        vm.expectRevert(TripwireTreasury.NotOwner.selector);
+        t.spend(NATIVE, alice, 1);
+        t.freeze();
+        vm.stopPrank();
+        assertTrue(t.frozen());
+    }
+
+    function test_strangerCannotFreeze() public {
+        vm.prank(alice);
+        vm.expectRevert(TripwireTreasury.NotOwnerOrGuardian.selector);
+        t.freeze();
+    }
+
+    function test_removedGuardianCannotFreeze() public {
+        address guardian = makeAddr("guardian");
+        t.setGuardianPQ(guardian, _auth(t.setGuardianDigest(guardian, t.nonce(), deadline)));
+        t.setGuardianPQ(address(0), _auth(t.setGuardianDigest(address(0), t.nonce(), deadline)));
+        vm.prank(guardian);
+        vm.expectRevert(TripwireTreasury.NotOwnerOrGuardian.selector);
+        t.freeze();
+    }
+
     // --------------------------------------------------------------- execute
 
     function test_executeApprovesAndStakes() public {

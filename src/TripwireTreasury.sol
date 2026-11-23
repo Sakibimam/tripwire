@@ -11,7 +11,8 @@ import {ITripwire} from "./ITripwire.sol";
 ///     own cap per period. A token with no cap set cannot be spent by the ordinary key at all.
 ///   - The cap tightens with the canary registry's level exactly as in TripwireVault: level 1
 ///     uses the drill cap, level 2 means the ordinary key spends nothing.
-///   - Anything above a cap, any call to another contract, and every change of control needs an
+///   - The owner, or a guardian the post-quantum key names, can freeze the ordinary key at once.
+///   - Anything above a cap, lifting a freeze, any call to another contract, and every change of control needs an
 ///     ML-DSA-87 signature checked by QoreChain's pqcVerify precompile.
 ///
 /// There is no admin and no upgrade path.
@@ -34,6 +35,11 @@ contract TripwireTreasury {
     );
     bytes32 public constant SET_CAP_TYPEHASH = keccak256(
         "TripwireTreasurySetCap(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address token,uint256 capNormal,uint256 capDrill)"
+    );
+    bytes32 public constant UNFREEZE_TYPEHASH =
+        keccak256("TripwireTreasuryUnfreeze(uint256 chainId,address treasury,uint256 nonce,uint256 deadline)");
+    bytes32 public constant SET_GUARDIAN_TYPEHASH = keccak256(
+        "TripwireTreasurySetGuardian(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address newGuardian)"
     );
     bytes32 public constant SET_OWNER_TYPEHASH = keccak256(
         "TripwireTreasurySetOwner(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address newOwner)"
@@ -70,6 +76,12 @@ contract TripwireTreasury {
     bytes32 public pqKeyHash;
     /// @notice Counts post-quantum authorisations; each signature is usable once.
     uint256 public nonce;
+    /// @notice May freeze the ordinary key and do nothing else: a second device, a colleague or
+    /// a watcher service. Zero when unset.
+    address public guardian;
+    /// @notice While true the ordinary key spends nothing, as at level 2. Set by `freeze`,
+    /// cleared only with a post-quantum signature.
+    bool public frozen;
     /// @notice Per-asset caps for the ordinary key. NATIVE is address(0).
     mapping(address token => Cap) public caps;
     mapping(address token => Window) public windows;
@@ -80,6 +92,9 @@ contract TripwireTreasury {
     event PqKeyRotated(bytes32 indexed oldPqKeyHash, bytes32 indexed newPqKeyHash, uint256 nonce);
     event OwnerChanged(address indexed oldOwner, address indexed newOwner, uint256 nonce);
     event AuthorisationCancelled(uint256 nonce);
+    event Frozen(address indexed by);
+    event Unfrozen(uint256 nonce);
+    event GuardianChanged(address indexed oldGuardian, address indexed newGuardian, uint256 nonce);
     event CapSet(address indexed token, uint256 capNormal, uint256 capDrill, uint256 nonce);
     event Spent(
         address indexed token, address indexed to, uint256 amount, uint8 level, bool postQuantum, uint256 nonce
@@ -87,6 +102,7 @@ contract TripwireTreasury {
     event Executed(address indexed target, uint256 value, bytes32 dataHash, uint256 nonce);
 
     error NotOwner();
+    error NotOwnerOrGuardian();
     error NotArmed();
     error OwnerKeyFrozen();
     error AlreadyArmed();
@@ -143,6 +159,7 @@ contract TripwireTreasury {
 
     /// @notice What the ordinary key may spend of `token` per period at the current level.
     function currentCap(address token) public view returns (uint256) {
+        if (frozen) return 0;
         return _capAt(token, level());
     }
 
@@ -186,6 +203,14 @@ contract TripwireTreasury {
         );
     }
 
+    function unfreezeDigest(uint256 nonce_, uint256 deadline) public view returns (bytes32) {
+        return keccak256(abi.encode(UNFREEZE_TYPEHASH, block.chainid, address(this), nonce_, deadline));
+    }
+
+    function setGuardianDigest(address newGuardian, uint256 nonce_, uint256 deadline) public view returns (bytes32) {
+        return keccak256(abi.encode(SET_GUARDIAN_TYPEHASH, block.chainid, address(this), nonce_, deadline, newGuardian));
+    }
+
     function setOwnerDigest(address newOwner, uint256 nonce_, uint256 deadline) public view returns (bytes32) {
         return keccak256(abi.encode(SET_OWNER_TYPEHASH, block.chainid, address(this), nonce_, deadline, newOwner));
     }
@@ -222,6 +247,7 @@ contract TripwireTreasury {
         if (pqKeyHash == bytes32(0)) revert NotArmed();
         if (to == address(0)) revert ZeroAddress();
         if (amount == 0) revert ZeroAmount();
+        if (frozen) revert OwnerKeyFrozen();
         uint8 l = level();
         Window memory w = windows[token];
         if (block.timestamp >= w.start + period) w = Window(uint64(block.timestamp), 0);
@@ -263,6 +289,30 @@ contract TripwireTreasury {
     }
 
     // --------------------------------------------------------------- control
+
+    /// @notice Stop the ordinary key at once, without waiting for any public proof: for a lost
+    /// laptop, a phished key or a spend nobody recognises. The owner or the guardian can do it.
+    /// @dev Someone who stole the ordinary key can call this too. All it costs the treasury is
+    /// one post-quantum signature to undo, and the thief has frozen themselves out.
+    function freeze() external {
+        if (msg.sender != owner && msg.sender != guardian) revert NotOwnerOrGuardian();
+        frozen = true;
+        emit Frozen(msg.sender);
+    }
+
+    /// @notice Lift a freeze. Only with a post-quantum signature.
+    function unfreezePQ(PqAuth calldata auth) external {
+        uint256 n = _usePq(auth, unfreezeDigest(nonce, auth.deadline));
+        frozen = false;
+        emit Unfrozen(n);
+    }
+
+    /// @notice Name or remove (address(0)) the guardian. Only with a post-quantum signature.
+    function setGuardianPQ(address newGuardian, PqAuth calldata auth) external {
+        uint256 n = _usePq(auth, setGuardianDigest(newGuardian, nonce, auth.deadline));
+        emit GuardianChanged(guardian, newGuardian, n);
+        guardian = newGuardian;
+    }
 
     /// @notice Set the ordinary key's caps for one asset. Only with a post-quantum signature.
     function setCapPQ(address token, uint128 capNormal, uint128 capDrill, PqAuth calldata auth) external {
