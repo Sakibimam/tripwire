@@ -275,3 +275,6 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
 #own-treasury .result:empty { display: none; }
 #own-treasury select { width: 100%; min-width: 0; border: 1px solid #b7b1a5; border-radius: 4px; padding: 11px 12px; font: 13px/1.4 var(--mono); background: var(--surface); color: var(--text); }
 #own-treasury .treasury-actions .card code { overflow-wrap: anywhere; font-size: 12px; }
+#own-treasury .treasury-call { margin-top: 16px; }
+#own-treasury .treasury-call button { margin-top: 10px; }
+#own-treasury .treasury-call .row > div { flex: 1 1 260px; min-width: 0; }

@@ -11,8 +11,8 @@ import { amount, configuration } from "./vault-model";
 const factory = deployed.TripwireTreasuryFactory.address as Hex;
 const factoryBlock = BigInt(deployed.TripwireTreasuryFactory.deployBlock);
 const LOG_SPAN = 10_000n; // Diana refuses eth_getLogs over a wider range
-// A token deployed for Tripwire's own record: anyone can mint it and it is worth nothing.
-const standInToken = record.TestToken.address as Hex;
+// A token and a staking contract deployed for Tripwire's own record: anyone can mint the token and neither is worth anything.
+const standInToken = record.TestToken.address as Hex, standInStaking = record.TestStaking.address as Hex;
 const plain: Record<string, string> = {
   OwnerKeyFrozen: "the everyday key is frozen or stopped; only the post-quantum keys can pay now",
   NotOwner: "only the treasury's owner account can do this",
@@ -28,6 +28,8 @@ const plain: Record<string, string> = {
   OverCap: "above what the everyday key may still spend this period",
   TransferFailed: "the transfer failed: the treasury may not hold that much, or the token refused it",
   WrongRegistry: "the factory refused that registry", BadConfig: "the limit or period is not valid",
+  SelfCall: "the treasury cannot call itself; its own settings change only through their own actions",
+  CallFailed: "the contract that was called refused the call", Reentrancy: "the treasury was re-entered during the call",
 };
 function reason(e: unknown, unit: (v: bigint) => string = qor): string {
   const raw = e instanceof Error ? `${e.message} ${(e as { details?: string }).details ?? ""}` : String(e);
@@ -37,7 +39,15 @@ function reason(e: unknown, unit: (v: bigint) => string = qor): string {
   if (data && data.length >= 10) {
     try {
       const d = decodeErrorResult({ abi, data });
-      const args = d.errorName === "OverCap" ? ` (asked ${unit(d.args[0] as bigint)}, ${unit(d.args[1] as bigint)} left)` : "";
+      let args = d.errorName === "OverCap" ? ` (asked ${unit(d.args[0] as bigint)}, ${unit(d.args[1] as bigint)} left)` : "";
+      if (d.errorName === "CallFailed") {
+        const inner = d.args[0] as Hex;
+        try {
+          const why = decodeErrorResult({ abi: parseAbi(["error Error(string)"]), data: inner });
+          args = why.errorName === "Error" ? ` ("${why.args[0]}")` : " (it failed on a number going out of range, for example spending more than was approved or held)";
+        }
+        catch { args = inner.length > 2 ? ` (it answered ${inner.slice(0, 74)}${inner.length > 74 ? "…" : ""})` : " (it gave no reason)"; }
+      }
       return `${d.errorName}: ${plain[d.errorName] ?? "refused by the contract"}${args}`;
     } catch { /* not one of the treasury's errors */ }
   }
@@ -69,6 +79,7 @@ const abi = parseAbi([
   `function setGuardianPQ(address newGuardian, ${auth})`,
   `function unfreezePQ(${auth})`,
   `function setOwnerPQ(address newOwner, ${auth})`,
+  `function executePQ(address target, uint256 value, bytes data, ${auth}) returns (bytes)`,
   `function addKeyPQ(bytes newPqPubkey, bytes newKeyPossessionSig, ${auth})`,
   `function removeKeyPQ(bytes32 pqKeyHash, ${auth})`,
   `function setThresholdPQ(uint256 threshold_, ${auth})`,
@@ -83,7 +94,7 @@ const abi = parseAbi([
   "function freeze()",
   "error NotOwner()", "error NotOwnerOrGuardian()", "error OwnerKeyFrozen()", "error ZeroAddress()", "error ZeroAmount()", "error BadConfig()",
   "error Expired()", "error DeadlineTooFar()", "error WrongPqKey()", "error TooFewSignatures()", "error KeysNotAscending()",
-  "error WrongRegistry()", "error BadPqSignature()", "error OverCap(uint256 requested, uint256 remaining)", "error TransferFailed()", "error KeyAlreadyEnrolled()", "error BadThreshold()",
+  "error WrongRegistry()", "error BadPqSignature()", "error OverCap(uint256 requested, uint256 remaining)", "error TransferFailed()", "error KeyAlreadyEnrolled()", "error BadThreshold()", "error CallFailed(bytes returnData)", "error SelfCall()", "error Reentrancy()",
 ]);
 const read = <T>(to: Hex, functionName: string, args: unknown[] = []) =>
   pub.readContract({ address: to, abi, functionName, args } as never) as Promise<T>;
@@ -111,6 +122,10 @@ export const treasuryDigests = {
   unfreeze: (t: Hex, nonce: bigint, deadline: bigint) =>
     keccak256(encodeAbiParameters([b, u, a, u, u], [
       th("TripwireTreasuryUnfreeze(uint256 chainId,address treasury,uint256 nonce,uint256 deadline)"), BigInt(diana.id), t, nonce, deadline])),
+  execute: (t: Hex, nonce: bigint, deadline: bigint, target: Hex, value: bigint, data: Hex) =>
+    keccak256(encodeAbiParameters([b, u, a, u, u, a, u, b], [
+      th("TripwireTreasuryExecute(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address target,uint256 value,bytes32 dataHash)"),
+      BigInt(diana.id), t, nonce, deadline, target, value, keccak256(data)])),
   setOwner: (t: Hex, nonce: bigint, deadline: bigint, newOwner: Hex) =>
     keccak256(encodeAbiParameters([b, u, a, u, u, a], [
       th("TripwireTreasurySetOwner(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address newOwner)"), BigInt(diana.id), t, nonce, deadline, newOwner])),
@@ -132,6 +147,25 @@ type Record_ = {
   pqSeed?: Hex; pqKeyHash: Hex; capNormal: string; period: string; initialDeposit: string; createdBlock?: string; tokens?: Hex[];
 };
 type Open = Record_ & { treasury: Hex };
+/** Calldata for `name(type,...)` and comma-separated arguments. Simple types only. */
+export function callData(signature: string, list: string): Hex {
+  const sig = signature.trim().replace(/^function\s+/, "");
+  const m = /^([A-Za-z_][A-Za-z0-9_]*)\(([^()]*)\)$/.exec(sig);
+  if (!m) throw new Error("Write the function as name(type,type), for example approve(address,uint256).");
+  const types = m[2].split(",").map((x) => x.trim()).filter(Boolean);
+  const given = list.trim() === "" ? [] : list.split(",").map((x) => x.trim());
+  if (given.length !== types.length) throw new Error(`${m[1]} takes ${types.length} argument${types.length === 1 ? "" : "s"} and ${given.length} ${given.length === 1 ? "was" : "were"} given.`);
+  const args = types.map((type, i) => {
+    const v = given[i];
+    if (type === "address") { if (!isAddress(v)) throw new Error(`Argument ${i + 1} must be an address.`); return v; }
+    if (/^u?int(\d+)?$/.test(type)) { if (!/^-?\d+$/.test(v) && !/^0x[0-9a-fA-F]+$/.test(v)) throw new Error(`Argument ${i + 1} must be a whole number in the token's smallest unit.`); return BigInt(v); }
+    if (type === "bool") { if (v !== "true" && v !== "false") throw new Error(`Argument ${i + 1} must be true or false.`); return v === "true"; }
+    if (/^bytes(\d+)?$/.test(type)) { if (!/^0x([0-9a-fA-F]{2})*$/.test(v)) throw new Error(`Argument ${i + 1} must be hex bytes.`); return v; }
+    if (type === "string") return v;
+    throw new Error(`This form cannot encode ${type}. Paste the full calldata instead.`);
+  });
+  return encodeFunctionData({ abi: parseAbi([`function ${m[1]}(${types.join(",")})`]), functionName: m[1], args } as never);
+}
 /** `owner` in a record is the account that created the treasury, which the factory's event names. */
 function parse(value: unknown, account: Hex): Record_ {
   const r = value as Record_;
@@ -412,6 +446,13 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     const tokenAt = keep("treasury-token", "", { placeholder: "0x… token contract", spellcheck: "false" });
     const newOwner = keep("treasury-newowner", "", { placeholder: "0x… new owner account", spellcheck: "false" });
     const count = input("treasury-threshold", String(needed), { inputmode: "numeric" });
+    const target = keep("treasury-call-target", "", { placeholder: "0x… contract to call", spellcheck: "false" }), callValue = keep("treasury-call-value", "0", { inputmode: "decimal" });
+    const fn = keep("treasury-call-fn", "", { placeholder: "approve(address,uint256)", spellcheck: "false" }), fnArgs = keep("treasury-call-args", "", { placeholder: "0x…, 1000000000000000000", spellcheck: "false" });
+    const rawData = keep("treasury-call-data", "", { placeholder: "0x… (instead of the two fields above)", spellcheck: "false" });
+    const preset = (to_: Hex, f: string, x: string) => guard(async () => {
+      for (const [el, v] of [[target, to_], [callValue, "0"], [fn, f], [fnArgs, x], [rawData, ""]] as const) { el.value = v; el.dispatchEvent(new Event("input")); }
+      say("Filled in. Nothing was sent; read the fields, then send the call.", true);
+    });
     const pick = h("select", { id: "treasury-asset" }, ...assets.map((x) => h("option", { value: x.token, selected: x === cur }, x.symbol)));
     pick.onchange = guard(async () => { chosen = pick.value as Hex; await render(); });
     const lose = h("select", { id: "treasury-removekey" }, ...enrolled.map((k) => h("option", { value: k }, `${short(k)}${keys.has(k.toLowerCase()) ? " (loaded here)" : ""}`)));
@@ -532,7 +573,30 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
             await act("Replace owner", t, encodeFunctionData({ abi, functionName: "setOwnerPQ", args: [next, proof] }));
           }, true),
           h("p", { class: "note" }, "Any account can send this, so it works when the everyday key is lost or stolen: connect any wallet, load the backup files and name a new owner. The old owner's everyday key stops working at once. Check the address: a wrong one hands the everyday limits to someone else until the post-quantum keys replace it again. The same backup files open the treasury from the new owner's wallet."))),
-      h("p", { class: "note" }, "Not on this page: calls from the treasury to other contracts (staking, swaps, approvals) and cancelling a signed approval. Both exist in the contract and are shown in the receipts below; use the scripts in the repository for those."),
+      h("div", { class: "card treasury-call" }, h("h3", {}, "Call another contract"),
+        h("p", {}, "Stake, swap, vote or approve a spender from the treasury. Only the post-quantum keys can do this, and they sign the exact contract, QOR amount and data."),
+        h("div", { class: "result info" }, h("b", {}, "A call can move everything the treasury holds. "), "The page checks that the call would succeed, not what it does. Send only a call whose contract and data you understand, and never one somebody else gave you to paste."),
+        h("div", { class: "row" }, field("Contract", target), field("QOR sent with the call", callValue)),
+        h("div", { class: "row" }, field("Function", fn), field("Arguments, comma-separated (token amounts in the smallest unit)", fnArgs)),
+        field("Or the full calldata", rawData),
+        h("div", { class: "row" },
+          button("Send the call with the post-quantum keys", async () => {
+            const dest = target.value.trim() as Hex;
+            if (!isAddress(dest)) throw new Error("Enter the contract to call.");
+            if (dest.toLowerCase() === t.toLowerCase()) throw new Error("The treasury cannot call itself. Use the actions above to change its settings.");
+            if (!(await pub.getCode({ address: dest }))) throw new Error("There is no contract at that address on Diana. To send QOR to an account, use Pay.");
+            const pasted = rawData.value.trim();
+            if (pasted && fn.value.trim()) throw new Error("Fill in either the function and arguments, or the full calldata, not both.");
+            if (pasted && !/^0x([0-9a-fA-F]{2}){4,}$/.test(pasted)) throw new Error("Calldata must be hex and at least four bytes.");
+            const data = pasted ? pasted as Hex : callData(fn.value, fnArgs.value);
+            const wei = amount(callValue.value, true);
+            const proof = await signed(t, (n, d) => treasuryDigests.execute(t, n, d, dest, wei, data));
+            await act(`Call ${short(dest)} (${data.slice(0, 10)})`, t, encodeFunctionData({ abi, functionName: "executePQ", args: [dest, wei, data, proof] }));
+          }),
+          h("button", { class: "ghost", onclick: preset(standInToken, "approve(address,uint256)", `${standInStaking}, 10000000000000000000`) }, "Example: approve the stand-in staking contract for 10 tokens"),
+          h("button", { class: "ghost", onclick: preset(standInStaking, "stake(uint256)", "10000000000000000000") }, "Example: stake 10 stand-in tokens")),
+        h("p", { class: "note" }, "The two examples use Tripwire's stand-in token and a stand-in staking contract that only records a balance. They are not real Diana assets or a real protocol. Stake after approve, and only if the treasury holds 10 stand-in tokens.")),
+      h("p", { class: "note" }, "Not on this page: cancelling a signed approval that has not been used. It exists in the contract and is shown in the receipts below; use the scripts in the repository for it."),
       button("Refresh", async () => {}, true)];
     dashboard.replaceChildren(...parts.filter((x): x is Node | string => !!x));
   }
