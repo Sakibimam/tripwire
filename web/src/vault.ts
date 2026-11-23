@@ -111,6 +111,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     download.textContent = "Download backup with vault address";
     fields.forEach((input) => input.disabled = true);
     await renderDashboard();
+    message("Vault created. Download and save the updated backup containing the vault address, then confirm you saved it before enrolling. The initial backup alone cannot restore this vault.", true);
   });
   async function verify(b: VaultRecord) {
     if (!b.vault) return;
@@ -188,6 +189,7 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     h("p", {}, "On this registry the only rung is a public secp256k1 break: level 0 → 2. At level 2 the ordinary key is frozen and only ML-DSA-87 moves funds."),
     h("div", { class: "row" }, field("Cap per period at level 0 (QOR)", normal), field("Period (days)", days), field("Initial deposit (QOR; 0 is fine; you can deposit later)", deposit)), risk, error,
     h("p", { class: "note" }, "The backup contains your secret seed. Anyone holding it can spend all funds. Store it privately offline. The seed stays only in memory for this page session, never in browser storage. After reload, load your backup file to enroll or sign ML-DSA-87 spends."),
+    h("p", { class: "result info" }, "Save the initial key backup before creating. After creation, download and save the updated backup containing the vault address; the initial file alone cannot restore this vault."),
     download, h("label", { for: saved.id }, saved, "I saved it, losing it means funds above the cap and everything at level 2 are unrecoverable"), create), dashboard, out);
   validate();
   const load = h("input", { type: "file", id: "vault-backup", accept: ".json,application/json" });
@@ -205,7 +207,8 @@ export function realVault(getWallet: () => { account?: Hex; provider?: EIP1193Pr
     fields.forEach((input) => input.disabled = true);
     await renderDashboard(); message("Backup owner, registry and post-quantum key verified.", true);
   });
-  root.append(h("div", { class: "card" }, h("h3", {}, "Load a vault from a backup file"), field("Backup JSON", load)));
+  root.append(h("div", { class: "card" }, h("h3", {}, "Load a vault from a backup file"),
+    h("p", {}, "Choose the updated backup saved after creation, containing your vault address. The initial pre-creation file will not load."), field("Backup JSON", load)));
   return { element: root, refresh: async () => {
     backup = undefined; dashboard.replaceChildren(); downloaded = false; saved.checked = false;
     fields.forEach((input) => input.disabled = false);
