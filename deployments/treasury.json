@@ -1,0 +1,23 @@
+{
+  "chainId": 9800,
+  "network": "qorechain-diana",
+  "account": "0x326d18aA814546447f66fDaDce9013Ca3034aE50",
+  "registry": "0xb447bc409490abc64cbac98821848640dbb334fa",
+  "TestToken": {
+    "address": "0x380b9b8428e143457befe3343892d28fa922a87a",
+    "deployTx": "0xbc8c7504fb8dfa89e21307fafb5a54b997e931f13ae4c026ca3e5c3f13e87031",
+    "nativeTx": "64A45F12EF24825E826FCF87CDE2EA0343B5D0D1C8AC60116B5E26F19437FFC1"
+  },
+  "TestStaking": {
+    "address": "0xeafa71e06178280ad0837463d6ce6461e5736d11",
+    "deployTx": "0x2387adc132f8abb850aab73c079564a610ef566be40b8af45dcfa2d90b07509e",
+    "nativeTx": "A46F80D6BCCF2501AE7EBA1CA3B0C0B316880389B2DB22B382FB600E8B8C1B3D"
+  },
+  "TripwireTreasury": {
+    "address": "0x8526b5e38e2118a62bbaeb49043c4357f7845c4a",
+    "deployTx": "0xa1efb47eaf61aa604a4cc7e37db68b554bc05aaf74b59f58ecbac3a64b427c18",
+    "nativeTx": "63D5FFDF93F61CF13A46DA0B0E3C4A2B62233068E126C6630A0171F78885214E"
+  },
+  "generatedAt": "2026-11-23T10:43:42.189Z",
+  "explorer": "https://explore.qore.network"
+}

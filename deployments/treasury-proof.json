@@ -1,0 +1,271 @@
+{
+  "chainId": 9800,
+  "network": "qorechain-diana",
+  "account": "0x326d18aA814546447f66fDaDce9013Ca3034aE50",
+  "registry": "0xb447bc409490abc64cbac98821848640dbb334fa",
+  "TestToken": {
+    "address": "0x380b9b8428e143457befe3343892d28fa922a87a",
+    "deployTx": "0xbc8c7504fb8dfa89e21307fafb5a54b997e931f13ae4c026ca3e5c3f13e87031",
+    "nativeTx": "64A45F12EF24825E826FCF87CDE2EA0343B5D0D1C8AC60116B5E26F19437FFC1"
+  },
+  "TestStaking": {
+    "address": "0xeafa71e06178280ad0837463d6ce6461e5736d11",
+    "deployTx": "0x2387adc132f8abb850aab73c079564a610ef566be40b8af45dcfa2d90b07509e",
+    "nativeTx": "A46F80D6BCCF2501AE7EBA1CA3B0C0B316880389B2DB22B382FB600E8B8C1B3D"
+  },
+  "TripwireTreasury": {
+    "address": "0x8526b5e38e2118a62bbaeb49043c4357f7845c4a",
+    "deployTx": "0xa1efb47eaf61aa604a4cc7e37db68b554bc05aaf74b59f58ecbac3a64b427c18",
+    "nativeTx": "63D5FFDF93F61CF13A46DA0B0E3C4A2B62233068E126C6630A0171F78885214E"
+  },
+  "generatedAt": "2026-11-23T10:43:42.189Z",
+  "steps": [
+    {
+      "what": "Mint 1,000 test tokens to the treasury (setup)",
+      "expect": "success",
+      "status": "success",
+      "tx": "0x97c5bf9bd7adc5da2cac6897da3e959337b567a760e015f988726bb3ea2fb43f",
+      "nativeTx": "F8982FB48A9B1608F5A7E00EB32C3A3138F07A1B5ADCFF209F2BD52612F652A5"
+    },
+    {
+      "what": "Ordinary key spends 0.4 QOR, inside the 1 QOR daily cap",
+      "expect": "success",
+      "status": "success",
+      "tx": "0xb7f22b6e4fbe4f6f2f3015f04adf18b2035614d692e9b5916454f3179d882612",
+      "nativeTx": "341442D942D0FF85096BCFAE39DDB5FD2C527E4E44FD031EC106C856BE7FF3FF"
+    },
+    {
+      "what": "Ordinary key tries 0.7 QOR more, above what is left of the cap",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "OverCap(700000000000000000, 600000000000000000)",
+      "tx": "0x5e575fc4b2a434c9ecfa528ec368a8754a5693732dddc6e09b08116e99257f15",
+      "nativeTx": "239486580C9C4EC7168C0A91CA0AB895C85FD2FDD21C91BA533C3EE9B4AFFF12"
+    },
+    {
+      "what": "Ordinary key tries to spend 1 test token; no cap has been set for that token",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "OverCap(1000000000000000000, 0)",
+      "tx": "0x894a2ccc4906ac3bdd08f276fee16bc1fc02c0e98a429d7421d0127ddbc808e3",
+      "nativeTx": "6B865C65F17A3C61E7CF6205D8B16A4478E2ADA009371B30DCBA1365F6939690"
+    },
+    {
+      "what": "An ML-DSA-87 signature sets a cap of 50 test tokens a day for the ordinary key",
+      "expect": "success",
+      "status": "success",
+      "tx": "0x3db5f89ebd03f721a949040a0af65f95b97460e056dac6a588e4de54b6f44daa",
+      "nativeTx": "20AF218A9A118C0D2185A5FE3A36C45C91AB15194D5EBF7805A4B9DDF789628F"
+    },
+    {
+      "what": "Ordinary key spends 20 test tokens, inside the new cap",
+      "expect": "success",
+      "status": "success",
+      "tx": "0xe8060f3357ba988f590c23cefc0bc3909b6edbb452c0536e576965ab4ad3b002",
+      "nativeTx": "016869E03051F7D33C2F7C272D094BC3E04AA149C38F67A0338DABB8F54B453F"
+    },
+    {
+      "what": "Ordinary key tries 40 test tokens more, above what is left of the token cap",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "OverCap(40000000000000000000, 30000000000000000000)",
+      "tx": "0xbaef9be998d277726df7b803f9c7902e5fbbd288d637f740ba52b48c8eb41a06",
+      "nativeTx": "1BB124E8CD9AF5E884791BE1A1AC0C6B8210512F3D8E89B35CB415E16B15297A"
+    },
+    {
+      "what": "200 test tokens, four times the cap, released with an ML-DSA-87 signature (pqcVerify)",
+      "expect": "success",
+      "status": "success",
+      "tx": "0xe7fa7575b0cc75aeea84cde3cbf14418528de80bb195349b97885600503bfee2",
+      "nativeTx": "141A5B2FB537DEC6C924A05E96BB1A9CCB1438A143A4D6E0AE20BE007E0468A8"
+    },
+    {
+      "what": "Replay of that same post-quantum signature",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "BadPqSignature",
+      "tx": "0x52b8bd36df731c6d2137ebb5e73b3d15b745644568c5503fb7eb06da441b87c5",
+      "nativeTx": "67C1358B10BA408E788E5DD735BC137D8E336955396F49C133B0D641DF385800"
+    },
+    {
+      "what": "Attacker signs a 500 token spend with their own ML-DSA-87 key",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "WrongPqKey",
+      "tx": "0x70fe933985431004bae5129701ae7b2c87888e00f0ce8d6d614b383f0abca75b",
+      "nativeTx": "18BC89F70C7C23697C8BC653926C7F9AC4A3F329C9851BAE0F5AB9FB8441BC15"
+    },
+    {
+      "what": "A valid ML-DSA-87 authorisation dated a year ahead (the limit is 7 days)",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "DeadlineTooFar",
+      "tx": "0x9015bf85dbf163fcbbfa71454233c59b9508ed765e0c8edeacc4bb0fc068526c",
+      "nativeTx": "39CF1AC663BBD0A8F13BD89C8B24043F190EA3DC060D7DD3338C51093783EEEF"
+    },
+    {
+      "what": "An outstanding authorisation is cancelled with an ML-DSA-87 signature",
+      "expect": "success",
+      "status": "success",
+      "tx": "0x2dfbba8d978ee259f7295dce38837760c60f699a1a5b3fdba321d6e97adaca63",
+      "nativeTx": "898C33216D239BE60902D336BCA142FF5A85808A39830932F00F88ADADB70EE0"
+    },
+    {
+      "what": "The cancelled 1 QOR authorisation is presented anyway",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "BadPqSignature",
+      "tx": "0xe342b1b4e863a2f63a3fe47e96c3a43c5e324fa099e3f4fdb6db63d89a8cfdde",
+      "nativeTx": "DCE88C3C8963BF96841409D232857B779B18CD17EC950DDDE43B53BB31D839FD"
+    },
+    {
+      "what": "The ordinary key alone tries to make the treasury call the token contract",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "TooFewSignatures",
+      "tx": "0x80c28c5efd9435e0ddd5fc99b7d5e39d5104de19aa97be2453f8c163bef7232a",
+      "nativeTx": "22E9CBB370A3D3747100533393374BC4C0F588064B37482B1683802ADF63D0CF"
+    },
+    {
+      "what": "Post-quantum-approved call: the treasury approves the staking contract for 100 test tokens",
+      "expect": "success",
+      "status": "success",
+      "tx": "0x09eff39f62c7d0c3566b83a73467adf033aa19243bf5622f553d54ad2de70373",
+      "nativeTx": "9C34F3871E1C082D2F097A7C5E21D5F259DD3B96036E00D7F576C5F81745A9C8"
+    },
+    {
+      "what": "The signature for staking 100 tokens is presented with the call data changed to 101",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "BadPqSignature",
+      "tx": "0x07924a3ec90c00c80a41bf0641374babb71397a14b2ae10dac237b75a0f7f88c",
+      "nativeTx": "55D9F3F064D4F6AE6D732C259CDEAFECA158032165E393ABF8CF1A8D33F4DB3E"
+    },
+    {
+      "what": "Post-quantum-approved call: the treasury stakes 100 test tokens and 1 QOR in the staking contract",
+      "expect": "success",
+      "status": "success",
+      "tx": "0x4daaec4995deb5deeac26a3a6d56d486a3334922e6004f0e66fa293af93f65e3",
+      "nativeTx": "88DE180EDCC09221C49B2503E0F6713B132C7FDD26FEECE9FF99DEAEEA6681A9"
+    },
+    {
+      "what": "A validly signed call aimed at the treasury itself",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "SelfCall",
+      "tx": "0x2298a6bb33f7459480546b712280a197a564b25793cd423026a292d4952bfb1c",
+      "nativeTx": "D739F67CC22F704E167DAB2D321275BF4655DC4ED6C7050F6095EF9E29714397"
+    },
+    {
+      "what": "The owner suspects the ordinary key is stolen and freezes it",
+      "expect": "success",
+      "status": "success",
+      "tx": "0xf1d13fdfbce3a4637f6f2c16277512e132568dbd98e1ff3d7d6ef2f17fd68612",
+      "nativeTx": "6703FE0C10D728DBCD59185B9808F98F960FDF153056AF98B6C80F0692C6876A"
+    },
+    {
+      "what": "Frozen: the ordinary key tries to spend 0.01 QOR",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "OwnerKeyFrozen",
+      "tx": "0xcf1337db53c0a00b0d190d4388869055f633d6ee1d868247fb94b5f0929afc18",
+      "nativeTx": "457003CE5FDB7ABBE385C1A530ED5C49DDFAD56A069DAF449146E73829184946"
+    },
+    {
+      "what": "Frozen: 0.5 QOR still moves with an ML-DSA-87 signature",
+      "expect": "success",
+      "status": "success",
+      "tx": "0xb28e98f0cc082b18df4cec51b3966dcc56453c2a5480f80b004866591a5b6267",
+      "nativeTx": "6CB8DF6A0255BA19C24FB38A50452FB7A42FAA75C39D6A20D02B1C34DDA54A94"
+    },
+    {
+      "what": "The ordinary key alone tries to lift the freeze",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "TooFewSignatures",
+      "tx": "0x7fe636352870707f70a96b4a5bf8634efec5d2afb93742669cb82d7eadb043c4",
+      "nativeTx": "3839A05470C84D9ED6A947BE94C0E6EA9235F1E9015FBF4EF28156D978E6EAAA"
+    },
+    {
+      "what": "An ML-DSA-87 signature lifts the freeze",
+      "expect": "success",
+      "status": "success",
+      "tx": "0x80b4a1010406c8a2cac51ca8f62332541847588f64ed50c01683fc4b06b32006",
+      "nativeTx": "418A1DD90AB86F58C8BC50DBF0076BCD403D46B70E32FAAB592662A773CB216B"
+    },
+    {
+      "what": "Unfrozen: the ordinary key spends 0.01 QOR",
+      "expect": "success",
+      "status": "success",
+      "tx": "0x7cc6237c9f63f1edf7e82203af99c45655958bbd5b6fb38061c88fe3361d8f90",
+      "nativeTx": "DBB05CDABFD3B2F39243EACEAFFFCFFD734D58CBA9E3D99753D04BFB57992DF5"
+    },
+    {
+      "what": "A second ML-DSA-87 key is added, approved by the first and proving its own possession",
+      "expect": "success",
+      "status": "success",
+      "tx": "0xf469041e596eeb6c59ce8c08deb9d56d062f7caab899a0885fb952172bc544e4",
+      "nativeTx": "248C072045388CC3722A3913313155964E5EE886D885FBABBB2A037066CAB165"
+    },
+    {
+      "what": "The threshold is raised to 2 of 2 keys",
+      "expect": "success",
+      "status": "success",
+      "tx": "0xf4256dd7560f3ed8beb4588ffaa2ae28c1f24e44db11404ff9bf2da5bbee560f",
+      "nativeTx": "BB4DA2DCF33BEDE6E8D2E80CC4E0A4BA3CE7C7C2E7B60198F3ADAC0DEBCE2370"
+    },
+    {
+      "what": "2 of 2: one key signs a 0.5 QOR spend alone",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "TooFewSignatures",
+      "tx": "0x5f1dae6ae83cb5976763c1b3ef0cbbd98aa245c11980e76972aa39173d112c3a",
+      "nativeTx": "60C991A32B62B68A652D35821612E6CF8A493ABE7E1196D1F5E0213CA0911E04"
+    },
+    {
+      "what": "2 of 2: the same key is presented twice",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "KeysNotAscending",
+      "tx": "0xd0ef8c342737a5a8ce04c9d9dd2d3a05916ba112a3d6c68122cc6e4fb2e30b44",
+      "nativeTx": "75A404818F5A5F4292F390CF1926EDCC915B5564D08A4C107321EB12D5255C25"
+    },
+    {
+      "what": "2 of 2: both keys sign and 0.5 QOR is released (two pqcVerify checks)",
+      "expect": "success",
+      "status": "success",
+      "tx": "0xddd9dd509ceb76ff03974110b06779bd10143e8d4ef74273d86f5d862b401834",
+      "nativeTx": "99D273DD4349B6702A98E0299DC692961C46FBAAACFCD0BF6B28AFFFC62C7A62"
+    },
+    {
+      "what": "Both keys lower the threshold to 1, making the second key a backup",
+      "expect": "success",
+      "status": "success",
+      "tx": "0x368f72979fcd7675cc91114bfe97cf013ded9dd5f2bf0e1bea5fea5f87198836",
+      "nativeTx": "26DC72D602F07B21A7CD1BCC1B57258BFBA3CDEE326E05848F7FD4552783E8B2"
+    },
+    {
+      "what": "Recovery: the first key is treated as lost and the backup key removes it",
+      "expect": "success",
+      "status": "success",
+      "tx": "0x294751de91f9c502108006cd67fe7818b14174012fbddbc997f4df65d39e994a",
+      "nativeTx": "032773A927650593FF8EFDF09BEE504B0AB98733C1F79823F40E3F64D19FD054"
+    },
+    {
+      "what": "The removed key tries to spend 0.5 QOR",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "WrongPqKey",
+      "tx": "0xee1b0c9eec6f95d92966849524ea794353ea46a6ad2676d731c1476480a3a2a9",
+      "nativeTx": "FE9D8E77D3B53A54501B82DDC751B53B07D947DA22EB3144706D25C6E62506D6"
+    },
+    {
+      "what": "The only remaining key cannot be removed",
+      "expect": "refused",
+      "status": "refused",
+      "reason": "BadThreshold",
+      "tx": "0x3df5061dcb73f795ee061f06e799820cb9e351356b0fb6b9e933ec1f6a50b075",
+      "nativeTx": "D25AD75DE86ACC1F0C74089908C41513D5BA1D37146414F53929B26363F61D07"
+    }
+  ]
+}
