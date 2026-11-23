@@ -198,13 +198,16 @@ function archiveSandbox() {
   localStorage.removeItem("tripwire.sandbox");
 }
 const log: HTMLElement[] = [];
-const walletBtn = h("button", { class: "ghost", onclick: () => connect().catch((e) => alert(reason(e))) }, "Connect wallet");
+const walletStatus = liveBox();
+const walletBtn = h("button", { class: "ghost", onclick: () => busy(walletBtn, connect, walletStatus) }, "Connect wallet");
 const sandboxBox = h("div");
 
 async function connect() {
+  setResult(walletStatus, result("info", "Waiting for your wallet. Unlock QoreX or your EVM wallet, then approve the connection request there."));
   provider = findProvider();
   if (!provider) throw new Error("No wallet found. Install QoreX or another EVM wallet, then reload.");
   const [a] = (await provider.request({ method: "eth_requestAccounts" })) as Hex[];
+  if (!a) throw new Error("The wallet returned no account. Unlock it and approve the connection request.");
   try {
     await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: toHex(diana.id) }] });
   } catch {
@@ -214,6 +217,7 @@ async function connect() {
   account = a;
   await ownVault.refresh();
   walletBtn.textContent = short(a);
+  setResult(walletStatus, result("ok", "Wallet connected on Diana testnet."));
   // A saved sandbox counts only for this account and the factory this page talks to.
   if (sandbox && (sandbox.owner.toLowerCase() !== a.toLowerCase() || sandbox.factory?.toLowerCase() !== addr.factory.toLowerCase())) sandbox = undefined;
   renderSandbox();
@@ -385,6 +389,7 @@ document.getElementById("app")!.append(
     h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "tripwire", h("span", { class: "brand-dot", "aria-hidden": "true" }, ".")),
     h("nav", { "aria-label": "Main navigation" }, h("a", { href: "#vault" }, "The vault"), h("a", { href: "#try" }, "Try it yourself"), h("a", { href: "#two-receipts" }, "The evidence")), walletBtn),
   h("main", { id: "main" },
+    walletStatus,
     h("div", { class: "hero buyer-hero" },
       h("div", { class: "hero-copy" },
         h("div", { class: "eyebrow" }, h("span", { class: "signal", "aria-hidden": "true" }), "A POST-QUANTUM TREASURY · QORECHAIN"),
