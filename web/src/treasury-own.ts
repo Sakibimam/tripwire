@@ -30,6 +30,7 @@ const plain: Record<string, string> = {
   TransferFailed: "the transfer failed: the treasury may not hold that much, or the token refused it",
   WrongRegistry: "the factory refused that registry", BadConfig: "the limit or period is not valid",
   SelfCall: "the treasury cannot call itself; its own settings change only through their own actions",
+  Panic: "a number went out of range in a contract, usually because a balance or an allowance is too small",
   CallFailed: "the contract that was called refused the call", Reentrancy: "the treasury was re-entered during the call",
 };
 function reason(e: unknown, unit: (v: bigint) => string = qor): string {
@@ -257,7 +258,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       `To create, deposit and try six actions, allow at least ${qor(one + 7n * each)} on top of the QOR you deposit, 8 transactions or more, and enough blocks to finish. If the window runs out the chain refuses the next transaction and nothing is lost; open a new window and repeat it.`);
   }
   /** Simulate first so a refusal costs nothing, then send from the wallet and wait for the receipt. */
-  async function act(label: string, to: Hex, data: Hex, value?: bigint, gasCeiling = 3_000_000n, detail = "") {
+  async function act(label: string, to: Hex, data: Hex, value?: bigint, gasCeiling = 3_000_000n, detail = "", walletShows = "") {
     const account = owner(), provider = getWallet().provider;
     if (!provider) throw new Error("Connect a wallet first.");
     await pub.call({ account, to, data, value });
@@ -269,7 +270,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     let stop = () => {}, over = false;
     const stopped = new Promise<never>((_, reject) => { stop = () => reject(new Error(`${label}: stopped waiting. If it is approved in the wallet later it is still sent, so press Refresh and check before trying again.`)); });
     say(`${label}: approve it in your wallet. `, true, detail && h("b", {}, `${detail} `),
-      h("span", {}, `QoreX cannot name Tripwire's contracts, so it shows an "Unknown contract call" to ${to}, and it may ask you to approve twice. It counts up to about ${qor(windowCharge(gas, price) + (value ?? 0n))} against your EVM window.`));
+      h("span", {}, `${walletShows || `QoreX cannot name Tripwire's contracts, so it shows an "Unknown contract call" to ${to}, and it may ask you to approve twice.`} It counts up to about ${qor(windowCharge(gas, price) + (value ?? 0n))} against your EVM window.`));
     const stopButton = () => h("button", { class: "ghost", onclick: () => stop() }, "Stop waiting");
     const stalled = setTimeout(() => out.append(h("div", { class: "result info" },
       "Still waiting for the wallet. If QoreX locked itself, open it, enter your password, reconnect, and approve the request if one is waiting there. If QoreX shows no pending request, press Stop waiting and click the button again. ", stopButton())), 20_000);
@@ -530,11 +531,17 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
             const wei = units(cur, top.value);
             // Checked again here, at the moment of sending, against the account connected now.
             requireOwner(getWallet().account, await read<Hex>(t, "owner"));
+            const mine = cur.token === NATIVE ? await pub.getBalance({ address: me }) : await read<bigint>(cur.token, "balanceOf", [me]);
+            if (mine < wei) throw new Error(`Not sent: your wallet holds ${show(cur, mine)} and the deposit is ${show(cur, wei)}.${standIn ? " Mint stand-in tokens to your wallet first, with the button below." : ""}`);
             if (cur.token === NATIVE) await act("Deposit", t, "0x", wei, 100_000n, `Depositing ${paymentDetail(cur, wei, t)}`);
-            else await act("Token deposit", cur.token, encodeFunctionData({ abi, functionName: "transfer", args: [t, wei] }), undefined, 300_000n, `Depositing ${paymentDetail(cur, wei, t)}`);
+            else await act("Token deposit", cur.token, encodeFunctionData({ abi, functionName: "transfer", args: [t, wei] }), undefined, 300_000n, `Depositing ${paymentDetail(cur, wei, t)}`,
+              `QoreX reads this one as a token transfer: check that it names ${t} as the recipient and the amount above, then approve once.`);
           }, true, !isOwner || !exact),
           standIn && button("Mint 100 stand-in tokens to the treasury", async () => {
             await act("Mint stand-in tokens", cur.token, encodeFunctionData({ abi, functionName: "mint", args: [t, parseUnits("100", 18)] }), undefined, 300_000n);
+          }, true),
+          standIn && button("Mint 100 stand-in tokens to your wallet", async () => {
+            await act("Mint stand-in tokens to your wallet", cur.token, encodeFunctionData({ abi, functionName: "mint", args: [me, parseUnits("100", 18)] }), undefined, 300_000n);
           }, true),
           standIn && h("p", { class: "note" }, "This is Tripwire's stand-in token: anyone can mint it and it is worth nothing. It is here so the token limits can be tried; it is not a real Diana asset.")),
         h("div", { class: "card" }, h("h3", {}, "Tokens"),

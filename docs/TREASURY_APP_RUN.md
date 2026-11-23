@@ -1,6 +1,7 @@
 # The treasury operated from the web app
 
-Tokens, several post-quantum keys, replacing a lost key and replacing the owner, each done from
+Tokens, several post-quantum keys, replacing a lost key, replacing the owner and calling another
+contract, each done from
 the treasury section of the web app against Diana (chain 9800). One treasury,
 `0xb46DAA2b543cF2AeD3b1949965685930a9a12FA0`, created through the current factory
 `0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0` on the canonical registry.
@@ -11,7 +12,8 @@ the QoreX extension. Every accepted row is a real Diana transaction whose receip
 with status 1. Every refused row was stopped by the page's simulation before anything was sent.
 
 The token is `0x380b9b8428e143457befe3343892d28fa922a87a`, a stand-in deployed for Tripwire's
-record: anyone can mint it and it is worth nothing. It is not a real Diana asset. The "other
+record: anyone can mint it and it is worth nothing. It is not a real Diana asset. The staking
+contract `0xeafa71e06178280ad0837463d6ce6461e5736d11` is also a stand-in that only records a balance. The "other
 account" in the owner rows is `0x550feA057AbbcDfaD41bD29576E61bA42819B2bd`, which never sent
 anything; both owner changes were sent by the build account, the second one while it was not
 the owner.
@@ -37,8 +39,13 @@ The explorer opens on Mainnet; choose Testnet at its top to see a receipt.
 | Replace the owner with another account, by post-quantum signature | accepted | [0x867959a1…](https://explore.qore.network/tx/757D32172F26D91C4930AF79AB7E0F1BFAD690903C4E8EA2DD52738A99E0D794) `0x867959a1bb653926270c137b4f5a89f5d36f9fde911adcaebe76a30839cd7476` |
 | From an account that is no longer the owner, replace the owner again | accepted | [0x73d206d1…](https://explore.qore.network/tx/339F2E4A1B6E79545CF92E1073737D99049384F2C5203C0352FD980BB2CDFDF5) `0x73d206d17062110e49ded50ea7bcf7180ecd0d1c90e445b23ab72ba0ab6a6f9e` |
 | Pay 0.01 QOR with the restored owner's everyday key | accepted | [0x13f171da…](https://explore.qore.network/tx/79C339F2AB64C42E0167F04FE69FC8579E9D6DFC4AD476AD02ABACDDE2A50DCF) `0x13f171da8a41294d0626e6317c83ca57c5d039ebd1a9e64ee01d5aed3f423835` |
+| Stake 20 stand-in tokens with nothing approved | refused in the page, nothing sent | CallFailed: the contract that was called refused the call (it failed on a number going out of range, for example spending more than was approved or held) |
+| Call a function that always reverts | refused in the page, nothing sent | CallFailed: the contract that was called refused the call ("nope") |
+| Call the treasury itself | refused in the page, nothing sent | The treasury cannot call itself. Use the actions above to change its settings. |
+| Call from the treasury: approve the stand-in staking contract for 10 tokens, by post-quantum signature | accepted | [0xa4a3d03a…](https://explore.qore.network/tx/074E96B65085CB87BCF22FAE35638EA3D1DEDF009E77F4E03FD56236355751AE) `0xa4a3d03a22838290c4e655bf14d283542b01ccf47ae165310c70009248da6e8b` |
+| Call from the treasury: stake 10 tokens in the stand-in staking contract, by post-quantum signature | accepted | [0x94ed857c…](https://explore.qore.network/tx/4EB555E697904C688307B28435ECE91209E228FC60BFB61C40BDC832D930D9E4) `0x94ed857cd964a906b3ac44c8b1d786b63d2ac2b7b104b9af9b3863f6d252cd07` |
 
-14 accepted, 3 refused.
+16 accepted, 6 refused. After the stake, the staking contract recorded 10 tokens for the treasury.
 
-Not shown here: a token other than the stand-in, more than two keys signing together, keys held
+Not shown here: a call to any real protocol, a token other than the stand-in, more than two keys signing together, keys held
 in different browsers, and the QoreX extension itself.
