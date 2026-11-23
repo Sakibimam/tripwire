@@ -2,50 +2,44 @@ import { h, sectionHeading } from "./dom";
 import { examplePolicy, type Condition } from "./example-policy";
 import "./spending-example.css";
 
-const cases: { value: Condition; label: string; hint: string; note: string }[] = [
-  { value: "routine", label: "Routine payment", hint: "Your operator signs.", note: "The ordinary key may use the unspent portion of its cap. A larger payment needs the enrolled post-quantum key." },
-  { value: "quiet", label: "Silent key theft", hint: "Someone else has the same key.", note: "The vault sees a valid signature, not a theft. A thief can take the allowance again each period until you intervene. There is no alert." },
-  { value: "proof", label: "Public break proof", hint: "The registry accepts a canary proof.", note: "From the block that accepts the proof, the ordinary key cannot spend. This does not reverse earlier payments. The enrolled post-quantum key can still move the balance." },
-];
+const cases: Record<Condition, string> = {
+  routine: "I’m paying a bill",
+  quiet: "Someone copied my key",
+  proof: "A break has been proven",
+};
 
 export function spendingExample(boundDetails: HTMLDetailsElement) {
-  let condition: Condition = "routine", payment = 0.5;
-  const allowed = h("strong", { class: "allowance-value" });
-  const jump = h("a", { class: "result-jump", href: "#example-result" });
-  const ordinary = h("b"), why = h("span"), note = h("p", { class: "policy-note" });
-  const result = h("div", { id: "example-result", class: "policy-output", tabindex: "-1", "aria-live": "polite", "aria-atomic": "true" },
-    h("div", { class: "instrument-label" }, "Available to the ordinary key"),
-    h("p", { class: "allowance" }, allowed, h("span", {}, "QOR / window")),
-    h("dl", { class: "paths" },
-      h("dt", {}, "Ordinary signature"), h("dd", {}, ordinary, why),
-      h("dt", {}, "Valid ML-DSA-87 signature"), h("dd", {}, h("b", {}, "Permitted"))),
-    note);
+  const situation = h("select", { id: "example-condition" }, ...Object.entries(cases).map(
+    ([value, label]) => h("option", { value }, label)));
+  const amount = h("select", { id: "example-payment" }, ...[0.5, 2].map(
+    n => h("option", { value: n }, `${n} QOR`)));
+  const headline = h("h3"), note = h("p");
+  const result = h("div", { class: "example-answer", id: "example-result", "aria-live": "polite", "aria-atomic": "true" }, headline, note);
+
   function update() {
-    const rule = examplePolicy(condition, payment);
-    result.dataset.outcome = rule.permitted ? "allow" : "refuse";
-    allowed.textContent = String(rule.cap);
-    ordinary.textContent = rule.permitted ? "Permitted" : "Refused";
-    jump.textContent = `Ordinary key: ${rule.permitted ? "permitted" : "refused"} · Details ↓`;
-    why.textContent = rule.cap === 0 ? "Key frozen" : rule.permitted ? "Within cap" : "Over cap";
-    note.textContent = cases.find(c => c.value === condition)!.note;
+    const condition = situation.value as Condition, payment = Number(amount.value);
+    const { permitted, cap } = examplePolicy(condition, payment);
+    const key = condition === "quiet" ? "The copied key" : "Your everyday key";
+    headline.textContent = permitted ? `${key} can pay ${payment} QOR.` : "This payment needs the second key.";
+    if (condition === "proof") {
+      note.textContent = "The vault’s registry accepted public proof that a special warning key was broken. The everyday key can now spend 0 QOR. The separate post-quantum key still works. Earlier payments aren’t reversed.";
+    } else if (condition === "quiet") {
+      note.textContent = `Tripwire can’t tell who used the key. The thief gets the same ${cap} QOR allowance, and another each period until you intervene. There’s no theft alert.`;
+    } else {
+      note.textContent = permitted ? `That fits within the ${cap} QOR allowance. No second key is needed.`
+        : `That is more than the ${cap} QOR allowance. The everyday key alone can’t pay it.`;
+    }
   }
-  const situations = h("fieldset", { class: "case-picker" }, h("legend", {}, "Choose a situation"));
-  for (const c of cases) {
-    const input = h("input", { type: "radio", name: "example-condition", value: c.value, checked: c.value === condition,
-      onchange: () => { condition = c.value; update(); } });
-    situations.append(h("label", { class: "case-option" }, input, h("span", {}, h("strong", {}, c.label), h("small", {}, c.hint))));
-  }
-  const amounts = h("fieldset", { class: "amount-picker" }, h("legend", {}, "Payment size"),
-    ...[0.5, 2].map(n => h("label", {}, h("input", { type: "radio", name: "example-payment", value: n, checked: n === payment,
-      onchange: () => { payment = n; update(); } }), h("span", {}, `${n} QOR`))));
+  situation.addEventListener("change", update);
+  amount.addEventListener("change", update);
   update();
-  return h("section", { id: "loss", class: "example-section" },
-    sectionHeading("Try a payment", "This example starts with 10 QOR in the vault and a fresh 1 QOR allowance for a fixed 24-hour period. Choose a payment to see which key can sign it."),
-    h("div", { class: "example-panel" },
-      h("div", { class: "example-controls" }, situations, amounts, jump),
-      h("div", { class: "instrument" },
-        h("div", { class: "instrument-head" }, "Example result"),
-        result)),
-    h("p", { class: "example-footnote" }, "Illustration only. Each choice starts from the same balance; no wallet, network call or transfer is involved."),
+  return h("section", { id: "loss", class: "example-section", tabindex: "-1" },
+    sectionHeading("Try a payment", "Imagine a vault with 10 test coins (QOR). The everyday key has 1 QOR to spend in a fresh 24-hour period."),
+    h("div", { class: "example-form" },
+      h("div", { class: "example-fields" },
+        h("div", {}, h("label", { for: situation.id }, "Situation"), situation),
+        h("div", {}, h("label", { for: amount.id }, "Payment amount"), amount)),
+      result),
+    h("p", { class: "example-footnote" }, "Each choice starts fresh. No wallet needed. No money moves."),
     boundDetails);
 }
