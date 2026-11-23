@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NATIVE, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, type Asset } from "./src/treasury-model";
+import { NATIVE, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, isPendingKey, keepOpen, requireReadBack, type Asset, type PendingKey } from "./src/treasury-model";
 
-const A = "0x1111111111111111111111111111111111111111", B = "0x2222222222222222222222222222222222222222", T = "0x3333333333333333333333333333333333333333";
+const A = "0x1111111111111111111111111111111111111111" as const, B = "0x2222222222222222222222222222222222222222" as const, T = "0x3333333333333333333333333333333333333333" as const;
 const k1 = `0x${"01".repeat(32)}` as const, k2 = `0x${"02".repeat(32)}` as const;
 
 // Review finding 1: a drawing started for one account must not be shown, or acted on, for another.
@@ -82,4 +82,23 @@ test("the prompt for a call names the contract, the QOR, the spender, the amount
   assert.match(small, /sending 0 QOR \(0 wei\)/);
   const raw = describeCall({ target: T, value: 0n, data: "0xdeadbeef" }).join(" ");
   assert.ok(raw.includes("Full calldata: 0xdeadbeef"));
+});
+
+test("a new key cannot be enrolled until its own backup file has been read back", () => {
+  const p: PendingKey = { treasury: T, seed: `0x${"11".repeat(32)}`, hash: `0x${"22".repeat(32)}`, readBack: false };
+  assert.throws(() => requireReadBack(p), /load the new key's backup file first/);
+  assert.equal(isPendingKey(p, { treasury: T, pqSeed: `0x${"33".repeat(32)}`, pqKeyHash: p.hash }), false);
+  assert.equal(isPendingKey(p, { treasury: A, pqSeed: p.seed, pqKeyHash: p.hash }), false);
+  assert.equal(isPendingKey(p, { pqSeed: p.seed, pqKeyHash: p.hash }), false);
+  assert.equal(isPendingKey(p, { treasury: T.toUpperCase().replace("0X", "0x"), pqSeed: p.seed, pqKeyHash: p.hash }), true);
+  p.readBack = true;
+  requireReadBack(p);
+});
+
+test("an account switch keeps an open treasury in both directions and drops an uncreated draft", () => {
+  assert.equal(keepOpen({ treasury: T }, A), true);
+  assert.equal(keepOpen({ treasury: T }, B), true);
+  assert.equal(keepOpen({}, B), false);
+  assert.equal(keepOpen(undefined, A), false);
+  assert.equal(keepOpen({ treasury: T }, undefined), false);
 });

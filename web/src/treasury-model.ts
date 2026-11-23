@@ -127,3 +127,17 @@ export function describeCall(c: { target: Hex; value: bigint; data: Hex; typed?:
   lines.push(`Full calldata: ${c.data}`);
   return lines;
 }
+
+/** A key made in the page that is not enrolled yet. It may be enrolled only once its backup file has been read back. */
+export type PendingKey = { treasury: Hex; seed: Hex; hash: Hex; readBack: boolean };
+
+export const isPendingKey = (p: PendingKey, file: { treasury?: string; pqSeed?: string; pqKeyHash?: string }) =>
+  !!file.treasury && file.treasury.toLowerCase() === p.treasury.toLowerCase() &&
+  file.pqSeed?.toLowerCase() === p.seed.toLowerCase() && file.pqKeyHash?.toLowerCase() === p.hash.toLowerCase();
+
+export function requireReadBack(p: PendingKey) {
+  if (!p.readBack) throw new Error("Not sent: load the new key's backup file first. A key is enrolled only after this page has read its backup back.");
+}
+
+/** On an account switch an open treasury stays open, whichever way the switch goes; a draft that was never created does not. */
+export const keepOpen = (rec: { treasury?: string } | undefined, account: Hex | undefined) => !!rec?.treasury && !!account;

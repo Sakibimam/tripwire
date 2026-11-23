@@ -6,7 +6,7 @@ import deployed from "../../deployments/treasury-factory.json";
 import record from "../../deployments/treasury.json";
 import { addr, addrUrl, diana, nativeHash, pub, qor, txUrl } from "./chain";
 import { h, link, sectionHeading, type Child } from "./dom";
-import { assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
+import { assetLabel, baseUnits, callData, describeCall, isCurrent, isPendingKey, keepOpen, requireReadBack, type PendingKey, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
 import { amount, configuration } from "./vault-model";
 
 const factory = deployed.TripwireTreasuryFactory.address as Hex;
@@ -176,6 +176,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   const confirmed = new Set<string>();
   // Keys this page added in this visit, listed at once even if the chain's event index lags.
   const added = new Set<string>();
+  let pending: PendingKey | undefined;
   // Counts drawings of the dashboard, so one that finishes late for an account no longer connected is dropped.
   let pass = 0;
   const now = (): View => ({ pass, account: getWallet().account });
@@ -373,7 +374,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       } catch { /* another event */ }
     }
     if (!r.treasury) throw new Error("The transaction succeeded but no TreasuryCreated event was found. Keep your backup and the receipt.");
-    keys.clear(); confirmed.clear(); added.clear(); keys.set(r.pqKeyHash.toLowerCase(), r.pqSeed!); chosen = NATIVE;
+    keys.clear(); confirmed.clear(); added.clear(); pending = undefined; keys.set(r.pqKeyHash.toLowerCase(), r.pqSeed!); chosen = NATIVE;
     remember(); saveFile();
     await render();
     out.append(h("div", { class: "result info" }, "A second backup file with the treasury's address was downloaded. Keep that one; it is the file this page loads later."));
@@ -381,7 +382,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
 
   another.onclick = guard(async () => {
     try { localStorage.removeItem(storageKey()); } catch { /* nothing was stored */ }
-    rec = undefined; keys.clear(); confirmed.clear(); added.clear(); typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
+    rec = undefined; keys.clear(); confirmed.clear(); added.clear(); pending = undefined; typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
     say("Ready for a new treasury. The one you had open is untouched on Diana; its backup file opens it again below.", true);
   });
 
@@ -566,17 +567,29 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
           }, true)),
         h("div", { class: "card" }, h("h3", {}, "Post-quantum keys"),
           h("p", {}, `${needed} of ${keyCount} enrolled ${keyCount === 1n ? "key" : "keys"} must sign. ${loaded} can sign in this page; the backup ${readBack === 1 ? "file" : "files"} of ${readBack} ${readBack === 1 ? "has" : "have"} been read back here.`),
-          button("Add a key and download its backup", async () => {
-            const seed = toHex(crypto.getRandomValues(new Uint8Array(32))), kp = mldsa87.keygen(hexToBytes(seed)), hash = keccak256(kp.publicKey);
-            const proof = await signed(t, (n, d) => treasuryDigests.addKey(t, n, d, hash));
-            saveFile({ ...r, pqSeed: seed, pqKeyHash: hash }, `-key-${hash.slice(2, 10)}`);
-            const possession = toHex(mldsa87.sign(kp.secretKey, hexToBytes(treasuryDigests.enroll(t, hash))));
-            await act("Add key", t, encodeFunctionData({ abi, functionName: "addKeyPQ", args: [toHex(kp.publicKey), possession, proof] }), undefined, undefined, `Enrolling a new post-quantum key, ${hash}.`);
-            added.add(hash.toLowerCase());
-            // Deliberately not kept for signing: the page cannot know the download was saved.
-            followUp = h("div", { class: "result info" }, h("b", {}, "Now load the new key's backup file. "),
-              `It was offered as a download ending in -key-${hash.slice(2, 10)}.json. Choose it under "Open a treasury from its backup file" below. Until this page has read that file back, it will not sign with the new key, and it will refuse to remove another key or raise the number that must sign on the strength of it. If the file was not saved, remove the new key ${short(hash)} and add another.`);
+          button(pending ? "Download the new key's backup again" : "Make a new key and download its backup", async () => {
+            if (!pending) {
+              const seed = toHex(crypto.getRandomValues(new Uint8Array(32)));
+              pending = { treasury: t, seed, hash: keccak256(mldsa87.keygen(hexToBytes(seed)).publicKey), readBack: false };
+            }
+            saveFile({ ...r, pqSeed: pending.seed, pqKeyHash: pending.hash }, `-key-${pending.hash.slice(2, 10)}`);
+            followUp = h("div", { class: "result info" }, h("b", {}, "Nothing is enrolled yet. Now load the new key's backup file. "),
+              `It was offered as a download ending in -key-${pending.hash.slice(2, 10)}.json. Choose it under "Open a treasury from its backup file" below. Only after this page has read that file back can the key ${short(pending.hash)} be enrolled, so a download that was never saved cannot leave a key on the treasury.`);
           }),
+          pending && h("p", { class: "note" }, pending.readBack
+            ? `The backup of the new key ${short(pending.hash)} has been read back. It can be enrolled now.`
+            : `A new key ${short(pending.hash)} is waiting: load its backup file below before it can be enrolled.`),
+          pending && button("Enroll the new key with the post-quantum keys", async () => {
+            const p = pending!;
+            requireReadBack(p);
+            const kp = mldsa87.keygen(hexToBytes(p.seed));
+            const proof = await signed(t, (n, d) => treasuryDigests.addKey(t, n, d, p.hash));
+            const possession = toHex(mldsa87.sign(kp.secretKey, hexToBytes(treasuryDigests.enroll(t, p.hash))));
+            await act("Add key", t, encodeFunctionData({ abi, functionName: "addKeyPQ", args: [toHex(kp.publicKey), possession, proof] }), undefined, undefined, `Enrolling a new post-quantum key, ${p.hash}.`);
+            keys.set(p.hash.toLowerCase(), p.seed); confirmed.add(p.hash.toLowerCase()); added.add(p.hash.toLowerCase());
+            pending = undefined;
+          }, true, !pending.readBack),
+          pending && button("Discard the new key", async () => { pending = undefined; }),
           field("Keys that must sign", count),
           button("Set how many must sign", async () => {
             if (!/^\d{1,2}$/.test(count.value)) throw new Error("Enter a whole number of keys.");
@@ -646,9 +659,14 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     const candidate = parse(json, owner());
     if (!candidate.pqSeed) throw new Error("Backup needs a 32-byte ML-DSA-87 seed.");
     if (!candidate.treasury) throw new Error("Use the backup downloaded after creation, which has the treasury's address.");
+    if (pending && isPendingKey(pending, candidate)) {
+      pending.readBack = true; load.value = "";
+      await render(); say("The new key's backup was read back and matches. Enroll it with the button under Post-quantum keys.", true);
+      return;
+    }
     await check(candidate);
     const same = rec?.treasury?.toLowerCase() === candidate.treasury.toLowerCase();
-    if (!same) { keys.clear(); confirmed.clear(); added.clear(); chosen = NATIVE; }
+    if (!same) { keys.clear(); confirmed.clear(); added.clear(); pending = undefined; chosen = NATIVE; }
     keys.set(candidate.pqKeyHash.toLowerCase(), candidate.pqSeed); confirmed.add(candidate.pqKeyHash.toLowerCase());
     if (same && rec) { if (!rec.pqSeed) rec.pqSeed = candidate.pqSeed, rec.pqKeyHash = candidate.pqKeyHash; } else rec = candidate;
     remember();
@@ -672,8 +690,16 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   void sizeWindow().catch(() => windowNote.replaceChildren("Open an EVM window in QoreX large enough for every transaction you plan to send: QoreX counts each one's maximum fee, plus any QOR it sends, against the window."));
   return { element, refresh: async () => {
     pass++; // whatever is still being drawn was for the previous account
-    rec = undefined; keys.clear(); confirmed.clear(); added.clear(); typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
     const account = getWallet().account;
+    if (account) connectBtn.textContent = `${account.slice(0, 6)}…${account.slice(-4)}`;
+    if (keepOpen(rec, account)) {
+      // The same in both directions: an open treasury and the keys loaded for it stay, redrawn for the new account.
+      dashboard.replaceChildren(); validate();
+      try { await render(); } catch (e) { say(reason(e)); }
+      validate();
+      return;
+    }
+    rec = undefined; keys.clear(); confirmed.clear(); added.clear(); pending = undefined; typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
     if (account) connectBtn.textContent = `${account.slice(0, 6)}…${account.slice(-4)}`;
     try {
       const stored = account && localStorage.getItem(storageKey());
