@@ -205,10 +205,29 @@ async function requestConnection(out: HTMLElement) {
   finally { sandboxWalletBtn.removeAttribute("aria-disabled"); }
 }
 
+/** When the wallet switches account or network, drop what was drawn for the old one. */
+const watched = new WeakSet<object>();
+function watchWallet(p: EIP1193Provider) {
+  if (watched.has(p) || typeof p.on !== "function") return;
+  watched.add(p);
+  const changed = async (next?: Hex) => {
+    if (next?.toLowerCase() === account?.toLowerCase()) return;
+    account = next;
+    walletBtn.textContent = next ? short(next) : "Connect wallet";
+    if (sandbox && sandbox.owner.toLowerCase() !== next?.toLowerCase()) sandbox = undefined;
+    try { await myTreasury.refresh(); } catch { /* redrawn on the next connection */ }
+    try { if (next) await ownVault.refresh(); } catch { /* redrawn on the next connection */ }
+    renderSandbox();
+  };
+  p.on("accountsChanged", (accounts: readonly Hex[]) => void changed(accounts[0]));
+  p.on("chainChanged", (id: string) => { if (Number(id) !== diana.id) void changed(undefined); });
+}
+
 async function connect(out: HTMLElement) {
   setResult(out, result("info", "Waiting for your wallet. Unlock QoreX or your EVM wallet, then approve the connection request there."));
   provider = findProvider();
   if (!provider) throw new Error("No wallet found. Install QoreX or another EVM wallet, then reload.");
+  watchWallet(provider);
   const [a] = (await provider.request({ method: "eth_requestAccounts" })) as Hex[];
   if (!a) throw new Error("The wallet returned no account. Unlock it and approve the connection request.");
   try {
