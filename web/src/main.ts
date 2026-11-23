@@ -411,7 +411,7 @@ document.getElementById("app")!.append(
   h("header", { class: "top" },
     h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
     h("nav", { class: "top-links", "aria-label": "Site navigation" },
-      h("a", { href: "#two-receipts" }, "Receipts"), h("a", { href: "#treasury" }, "Treasury"), h("a", { href: docsHome }, "Docs")),
+      h("a", { href: "#two-receipts" }, "Receipts"), h("a", { href: docsHome }, "Docs")),
     h("span", { class: "network-id" }, "Diana testnet")),
   h("main", { id: "main" },
     introduction(), h("div", { class: "page-content" },
