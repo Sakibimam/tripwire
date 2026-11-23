@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Base} from "./Base.t.sol";
+import {ITripwire} from "../src/ITripwire.sol";
 import {TripwireTreasury} from "../src/TripwireTreasury.sol";
 
 contract Token {
@@ -87,19 +88,46 @@ contract TripwireTreasuryTest is Base {
         deadline = block.timestamp + 1 hours;
     }
 
+    function _creationSig(
+        ITripwire registry_,
+        address owner_,
+        uint128 capNormal,
+        uint128 capDrill,
+        bool rehearsal,
+        bytes memory key
+    ) internal view returns (bytes memory) {
+        bytes32 digest = keccak256(
+            abi.encode(
+                keccak256(
+                    "TripwireTreasuryCreate(uint256 chainId,address registry,address owner,uint256 capNormal,uint256 capDrill,uint256 period,bool rehearsal,bytes32 pqKeyHash)"
+                ),
+                block.chainid,
+                registry_,
+                owner_,
+                uint256(capNormal),
+                uint256(capDrill),
+                PERIOD,
+                rehearsal,
+                keccak256(key)
+            )
+        );
+        return _sig(key, digest);
+    }
+
     function _create(address owner_, uint128 capNormal, uint128 capDrill, bool rehearsal, bytes memory key)
         internal
         returns (TripwireTreasury)
     {
-        bytes32 d = keccak256(
-            abi.encode(
-                keccak256("TripwireTreasuryCreate(uint256 chainId,address owner,bytes32 pqKeyHash)"),
-                block.chainid,
-                owner_,
-                keccak256(key)
-            )
+        return new TripwireTreasury(
+            registry,
+            owner_,
+            capNormal,
+            capDrill,
+            PERIOD,
+            rehearsal,
+            key,
+            _creationSig(registry, owner_, capNormal, capDrill, rehearsal, key)
         );
-        return new TripwireTreasury(registry, owner_, capNormal, capDrill, PERIOD, rehearsal, key, _sig(key, d));
     }
 
     function _auth(bytes32 digest) internal view returns (TripwireTreasury.PqAuth memory) {
@@ -371,10 +399,23 @@ contract TripwireTreasuryTest is Base {
     }
 
     function test_possessionProofIsBoundToTheOwner() public {
-        bytes32 d = t.createDigest(alice, keccak256(pqKey));
+        bytes32 d = t.createDigest(registry, alice, 1 ether, 0, PERIOD, false, keccak256(pqKey));
         bytes memory sigForAlice = _sig(pqKey, d);
         vm.expectRevert(TripwireTreasury.BadPqSignature.selector);
         new TripwireTreasury(registry, owner, 1 ether, 0, PERIOD, false, pqKey, sigForAlice);
+    }
+
+    function test_possessionProofIsBoundToEverySetting() public {
+        bytes memory sig = _creationSig(registry, owner, 1 ether, 0, false, pqKey);
+        new TripwireTreasury(registry, owner, 1 ether, 0, PERIOD, false, pqKey, sig);
+        vm.expectRevert(TripwireTreasury.BadPqSignature.selector);
+        new TripwireTreasury(registry, owner, 2 ether, 0, PERIOD, false, pqKey, sig);
+        vm.expectRevert(TripwireTreasury.BadPqSignature.selector);
+        new TripwireTreasury(registry, owner, 1 ether, 0, PERIOD + 1, false, pqKey, sig);
+        vm.expectRevert(TripwireTreasury.BadPqSignature.selector);
+        new TripwireTreasury(registry, owner, 1 ether, 0, PERIOD, true, pqKey, sig);
+        vm.expectRevert(TripwireTreasury.BadPqSignature.selector);
+        new TripwireTreasury(ITripwire(address(vault)), owner, 1 ether, 0, PERIOD, false, pqKey, sig);
     }
 
     function test_thresholdAboveTheMaximumIsRefused() public {

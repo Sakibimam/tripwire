@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Base} from "./Base.t.sol";
 import {Token} from "./TripwireTreasury.t.sol";
+import {ITripwire} from "../src/ITripwire.sol";
 import {TripwireTreasury} from "../src/TripwireTreasury.sol";
 
 contract TreasuryAttackTest is Base {
@@ -22,19 +23,46 @@ contract TreasuryAttackTest is Base {
         deadline = block.timestamp + 1 hours;
     }
 
+    function _creationSig(
+        ITripwire registry_,
+        address owner_,
+        uint128 capNormal,
+        uint128 capDrill,
+        bool rehearsal,
+        bytes memory key
+    ) internal view returns (bytes memory) {
+        bytes32 digest = keccak256(
+            abi.encode(
+                keccak256(
+                    "TripwireTreasuryCreate(uint256 chainId,address registry,address owner,uint256 capNormal,uint256 capDrill,uint256 period,bool rehearsal,bytes32 pqKeyHash)"
+                ),
+                block.chainid,
+                registry_,
+                owner_,
+                uint256(capNormal),
+                uint256(capDrill),
+                PERIOD,
+                rehearsal,
+                keccak256(key)
+            )
+        );
+        return _sig(key, digest);
+    }
+
     function _create(address owner_, uint128 capNormal, uint128 capDrill, bool rehearsal, bytes memory key)
         internal
         returns (TripwireTreasury)
     {
-        bytes32 d = keccak256(
-            abi.encode(
-                keccak256("TripwireTreasuryCreate(uint256 chainId,address owner,bytes32 pqKeyHash)"),
-                block.chainid,
-                owner_,
-                keccak256(key)
-            )
+        return new TripwireTreasury(
+            registry,
+            owner_,
+            capNormal,
+            capDrill,
+            PERIOD,
+            rehearsal,
+            key,
+            _creationSig(registry, owner_, capNormal, capDrill, rehearsal, key)
         );
-        return new TripwireTreasury(registry, owner_, capNormal, capDrill, PERIOD, rehearsal, key, _sig(key, d));
     }
 
     function _authWith(bytes memory key, bytes32 digest) internal view returns (TripwireTreasury.PqAuth memory a) {

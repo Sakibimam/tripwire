@@ -31,8 +31,9 @@ contract TripwireTreasury {
     /// threshold that could not fit would lock the post-quantum path for good.
     uint256 public constant MAX_THRESHOLD = 16;
 
-    bytes32 public constant CREATE_TYPEHASH =
-        keccak256("TripwireTreasuryCreate(uint256 chainId,address owner,bytes32 pqKeyHash)");
+    bytes32 public constant CREATE_TYPEHASH = keccak256(
+        "TripwireTreasuryCreate(uint256 chainId,address registry,address owner,uint256 capNormal,uint256 capDrill,uint256 period,bool rehearsal,bytes32 pqKeyHash)"
+    );
     bytes32 public constant ENROLL_TYPEHASH =
         keccak256("TripwireTreasuryEnroll(uint256 chainId,address treasury,bytes32 pqKeyHash)");
     bytes32 public constant SPEND_TYPEHASH = keccak256(
@@ -155,9 +156,10 @@ contract TripwireTreasury {
     /// the treasury, so there is never a moment when the ordinary key alone decides who holds
     /// post-quantum authority over anything sent to this address.
     /// @param rehearsal_ True only for a sandbox: lets the drill rung tighten the caps.
-    /// @param possessionSig The key's ML-DSA-87 signature over createDigest(owner_, keccak256(pqPubkey)).
-    /// It is not bound to this address (which the signer may not know yet); replaying it can
-    /// only create another treasury with the same owner and the same key.
+    /// @param possessionSig The key's ML-DSA-87 signature over createDigest: the chain, every
+    /// parameter here and the key's hash. It is not bound to this address (which the signer may
+    /// not know yet), so replaying it can only create an identical treasury: same registry,
+    /// owner, caps, period, rehearsal flag and key. It cannot create one with other settings.
     constructor(
         ITripwire registry_,
         address owner_,
@@ -177,7 +179,9 @@ contract TripwireTreasury {
         caps[NATIVE] = Cap(capNormal_, capDrill_);
         emit CapSet(NATIVE, capNormal_, capDrill_, 0);
         bytes32 h = keccak256(pqPubkey);
-        _requirePq(pqPubkey, possessionSig, createDigest(owner_, h));
+        _requirePq(
+            pqPubkey, possessionSig, createDigest(registry_, owner_, capNormal_, capDrill_, period_, rehearsal_, h)
+        );
         isPqKey[h] = true;
         keyCount = 1;
         threshold = 1;
@@ -217,9 +221,30 @@ contract TripwireTreasury {
         return cap > spent ? cap - spent : 0;
     }
 
-    /// @notice What the first key signs to prove possession when the treasury is created.
-    function createDigest(address owner_, bytes32 pqKeyHash_) public view returns (bytes32) {
-        return keccak256(abi.encode(CREATE_TYPEHASH, block.chainid, owner_, pqKeyHash_));
+    /// @notice What the first key signs when the treasury is created: possession of the key and
+    /// every setting the treasury is created with.
+    function createDigest(
+        ITripwire registry_,
+        address owner_,
+        uint128 capNormal_,
+        uint128 capDrill_,
+        uint256 period_,
+        bool rehearsal_,
+        bytes32 pqKeyHash_
+    ) public view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                CREATE_TYPEHASH,
+                block.chainid,
+                registry_,
+                owner_,
+                uint256(capNormal_),
+                uint256(capDrill_),
+                period_,
+                rehearsal_,
+                pqKeyHash_
+            )
+        );
     }
 
     /// @notice What a key added later signs to prove possession.
