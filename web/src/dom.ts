@@ -11,7 +11,6 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<s
   return el;
 }
 export const link = (href: string, text: string) => h("a", { href, target: "_blank", rel: "noreferrer" }, text);
-export const sectionHeading = (number: string, label: string, title: string, copy?: string) =>
+export const sectionHeading = (title: string, copy?: string) =>
   h("div", { class: "section-heading" },
-    h("div", { class: "eyebrow" }, h("span", {}, number), label),
     h("h2", {}, title), copy ? h("p", { class: "sub" }, copy) : null);

@@ -11,6 +11,7 @@ import { h, link, sectionHeading, type Child } from "./dom";
 import { pageIndex, readiness } from "./editorial";
 import { couplingStory } from "./coupling-story";
 import { spendingExample } from "./spending-example";
+import { payments } from "./payment-records";
 
 const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
 const read = <T>(address: Hex, functionName: string, args: unknown[] = []) =>
@@ -48,7 +49,7 @@ const levelNames = [
 function ladder(level: number) {
   return h("div", { class: "ladder" }, ...levelNames.map(([name, text], i) =>
     h("div", { class: `rung${i === level ? " on" : ""}`, "aria-current": i === level ? "true" : false },
-      h("div", { class: "lv" }, `LEVEL ${i}${i === level ? " · NOW" : ""}`), h("b", {}, name), h("span", {}, text))));
+      h("div", { class: "lv" }, `Level ${i}${i === level ? " · current" : ""}`), h("b", {}, name), h("span", {}, text))));
 }
 const stat = (k: string, v: string, n = "") => h("div", { class: "card stat" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), h("div", { class: "n" }, n));
 
@@ -328,24 +329,24 @@ function proofTable(part: string) {
 }
 
 function keyReceipts() {
-  const steps = proofSteps.filter((s) => s.part === "B").slice(9, 11);
   return h("section", { id: "two-receipts", class: "receipts-section" },
-    sectionHeading("02", "EVIDENCE", "Two keys. Two receipts.", "In the same level-2 rehearsal vault, the ordinary key could not move even 0.001 QOR. The post-quantum key released 1.5 QOR. Both results are recorded on Diana."),
-    h("div", { class: "grid" }, ...steps.map((s, i) => {
-      const label = (accepted: boolean) => accepted ? "EVM status 1 · accepted" : "EVM status 0 · refused";
-      const status = h("div", { class: `result ${s.status === "success" ? "ok" : "no"}`, role: "status" }, `${label(s.status === "success")} (recorded; checking live…)`);
-      void pub.getTransactionReceipt({ hash: s.tx as Hex }).then((receipt) => {
-        const accepted = receipt.status === "success";
-        status.className = `result ${accepted ? "ok" : "no"}`;
-        status.textContent = `${label(accepted)} · live from Diana`;
-      }).catch(() => { status.textContent = `${label(s.status === "success")} (recorded)`; });
-      return h("div", { class: "card receipt" }, h("div", { class: "receipt-id" }, h("span", {}, `RECEIPT B.${i + 10}`), "DIANA / SANDBOX"),
-        h("h3", {}, i === 0 ? "Ordinary key refused" : "Post-quantum payment released"),
-        status, h("p", {}, s.what), s.reason ? h("p", { class: "note" }, s.reason) : null,
-        h("p", { class: "note" }, "EVM hash: ", h("code", {}, s.tx)),
-        s.nativeTx ? link(txUrl(s.nativeTx), "Open receipt · select Testnet") : null);
+    sectionHeading("Testnet payment receipts", "These payments were attempted from the same Diana sandbox vault after its registry accepted a break proof."),
+    h("ul", { class: "payments" }, ...payments.map(p => {
+      const s = proofSteps.find(step => step.tx === p.hash)!;
+      const title = (accepted: boolean) => `${p.amount} QOR ${accepted ? "sent" : "refused"}`;
+      const outcome = s.nativeTx ? link(txUrl(s.nativeTx), title(s.status === "success")) : h("span", {}, title(s.status === "success"));
+      const status = h("span", { role: "status" });
+      function show(accepted: boolean, source: string) {
+        outcome.textContent = title(accepted);
+        status.textContent = `EVM status ${accepted ? "1 · accepted" : "0 · refused"} · ${source}`;
+      }
+      show(s.status === "success", "recorded");
+      void pub.getTransactionReceipt({ hash: p.hash }).then(r => show(r.status === "success", "live from Diana")).catch(() => {});
+      return h("li", { class: "payment" }, h("div", {}, h("h3", {}, outcome), h("p", {}, p.key)),
+        h("div", { class: "payment-block" }, h("p", {}, `Block ${p.block.toLocaleString("en-US")}`), status),
+        h("details", {}, h("summary", {}, "Transaction hash"), h("code", {}, p.hash)));
     })),
-    h("p", { class: "sub" }, "On the explorer, select Testnet. A native transaction can say “success” even when the vault refused the payment. The EVM execution status above tells you whether the contract transferred funds."));
+    h("p", { class: "sub" }, "Select Testnet in the explorer. Its native transaction can say “success” even when the vault refuses a payment. The EVM status is the payment result."));
 }
 
 // ---------------------------------------------------------------- buyer loss bound
@@ -355,7 +356,7 @@ function qanaryComparison() {
     ["Lowest rung", "A 40-bit drill curve your browser breaks in about a second; sandbox registries only.", "secp160r1 (160-bit)."],
     ["Scope", "One vault for native QOR with one owner key. Smaller on purpose.", "Broader: ERC-7579 account modules, Safe owner module, per-asset caps, passkeys."],
   ];
-  return h("section", { class: "comparison-section" }, sectionHeading("A", "TECHNICAL NOTES", "How Tripwire differs from Qanary"),
+  return h("section", { class: "comparison-section" }, sectionHeading("How Tripwire differs from Qanary"),
     h("div", { class: "tablewrap", tabindex: "0", role: "region", "aria-label": "Tripwire and Qanary comparison" }, h("table", {},
       h("thead", {}, h("tr", {}, ...["", "Tripwire", "Qanary"].map((s) => h("th", {}, s)))),
       h("tbody", {}, ...rows.map((row) => h("tr", {}, ...row.map((s) => h("td", {}, s))))))),
@@ -377,8 +378,7 @@ function exposureDetails() {
 // ---------------------------------------------------------------- page
 
 const ownVaultHeading = ownVault.element.querySelector(":scope > h2")!;
-ownVault.element.prepend(h("div", { class: "section-heading" },
-  h("div", { class: "eyebrow" }, h("span", {}, "04.C"), "TESTNET VAULT"), ownVaultHeading));
+ownVault.element.prepend(h("div", { class: "section-heading" }, ownVaultHeading));
 
 document.getElementById("app")!.append(
   h("a", { class: "skip-link", href: "#main" }, "Skip to content"),
@@ -396,17 +396,15 @@ document.getElementById("app")!.append(
         h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B"))),
     readiness(REPO),
     h("section", { id: "vault", class: "vault-section" },
-      sectionHeading("04.A", "TESTNET TOOLS", "Read the vault.", "See the current allowance and enrolled key on Diana. The canonical registry skips the drill level: it freezes ordinary spending only after a valid secp256k1 canary proof."),
-      h("div", { class: "live-label" }, h("span", { class: "signal", "aria-hidden": "true" }), "LIVE READS", h("span", {}, "DIANA / CHAIN 9800")), statusBox),
+      sectionHeading("Live vault balance and allowance", "The Diana registry skips the drill level. It freezes everyday spending only after a valid secp256k1 canary proof."), statusBox),
     h("section", { id: "try", class: "demo-section" },
-      sectionHeading("04.B", "READ-ONLY LAB", "Ask before you sign.", "Check a proposed payment, inspect signature verification or run the browser drill. These experiments do not send transactions."),
-      h("div", { class: "section-aside" }, "Three experiments. No wallet. No funds at risk."),
+      sectionHeading("Read-only tests", "Check a payment, try a signature, or run the browser drill. None of these tests sends a transaction."),
       h("div", { class: "grid" }, tryClassical(), tryForge(), tryDrill())),
     ownVault.element,
     h("section", { id: "sandbox", class: "sandbox-section" },
-      sectionHeading("04.D", "REHEARSAL", "Run a testnet fire drill.", "A sandbox has its own registry and vault. You hold its rehearsal canary key, so you can trip the final alarm without touching another vault."), sandboxBox),
+      sectionHeading("Test the freeze in a sandbox", "A sandbox has its own registry and vault. Its rehearsal key lets you freeze everyday spending without affecting any other vault."), sandboxBox),
     qanaryComparison(),
-    h("section", { class: "claims-section" }, sectionHeading("B", "TECHNICAL NOTES", "What the canary can tell you."),
+    h("section", { class: "claims-section" }, sectionHeading("What the canary can tell you"),
       h("div", { class: "grid" },
         h("div", { class: "card" }, h("h3", {}, "It needs public proof"), h("p", {}, "A valid canary proof changes the registry level. Losing an individual treasury key does not. Tripwire does not monitor wallets or send theft alerts.")),
         h("div", { class: "card" }, h("h3", {}, "The keys have public origins"), h("p", {}, "The canonical canary public keys are derived from published phrases, not chosen by an operator. The registry can verify that derivation on chain.")),
