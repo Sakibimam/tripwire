@@ -6,7 +6,7 @@ import deployed from "../../deployments/treasury-factory.json";
 import record from "../../deployments/treasury.json";
 import { addr, addrUrl, diana, nativeHash, pub, qor, txUrl } from "./chain";
 import { h, link, sectionHeading, type Child } from "./dom";
-import { assetLabel, baseUnits, callData, describeCall, cancelText, isCurrent, isPendingKey, keepOpen, requireReadBack, type PendingKey, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
+import { assetLabel, baseUnits, callData, describeCall, cancelText, rejectedText, openState, loadedElsewhere, type OpenRequest, isCurrent, isPendingKey, keepOpen, requireReadBack, type PendingKey, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
 import { amount, configuration } from "./vault-model";
 
 const factory = deployed.TripwireTreasuryFactory.address as Hex;
@@ -81,6 +81,7 @@ const abi = parseAbi([
   `function setGuardianPQ(address newGuardian, ${auth})`,
   `function unfreezePQ(${auth})`,
   `function setOwnerPQ(address newOwner, ${auth})`,
+  `function cancelPQ(${auth})`,
   `function executePQ(address target, uint256 value, bytes data, ${auth}) returns (bytes)`,
   `function addKeyPQ(bytes newPqPubkey, bytes newKeyPossessionSig, ${auth})`,
   `function removeKeyPQ(bytes32 pqKeyHash, ${auth})`,
@@ -121,6 +122,9 @@ export const treasuryDigests = {
     keccak256(encodeAbiParameters([b, u, a, u, u, a], [
       th("TripwireTreasurySetGuardian(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address newGuardian)"),
       BigInt(diana.id), t, nonce, deadline, guardian])),
+  cancel: (t: Hex, nonce: bigint, deadline: bigint) =>
+    keccak256(encodeAbiParameters([b, u, a, u, u], [
+      th("TripwireTreasuryCancel(uint256 chainId,address treasury,uint256 nonce,uint256 deadline)"), BigInt(diana.id), t, nonce, deadline])),
   unfreeze: (t: Hex, nonce: bigint, deadline: bigint) =>
     keccak256(encodeAbiParameters([b, u, a, u, u], [
       th("TripwireTreasuryUnfreeze(uint256 chainId,address treasury,uint256 nonce,uint256 deadline)"), BigInt(diana.id), t, nonce, deadline])),
@@ -177,6 +181,13 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   // Keys this page added in this visit, listed at once even if the chain's event index lags.
   const added = new Set<string>();
   let pending: PendingKey | undefined;
+  // The account that was connected when each key was loaded, by key hash, and the account that has since agreed to use keys loaded under another.
+  const loadedUnder = new Map<string, string>();
+  let keysAgreed: string | undefined;
+  // The post-quantum approval the running action signed, if any, and a request left with the wallet that may still be carried out.
+  let approval: OpenRequest["pq"];
+  let left: OpenRequest | undefined;
+  class StillOpen extends Error {}
   // Counts drawings of the dashboard, so one that finishes late for an account no longer connected is dropped.
   let pass = 0;
   const now = (): View => ({ pass, account: getWallet().account });
@@ -196,6 +207,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   const out = h("div", { class: "log", role: "status", "aria-live": "polite" });
   const walletOut = h("div", { role: "status", "aria-live": "polite" });
   const dashboard = h("div");
+  const openNote = h("div", { role: "status", "aria-live": "polite" });
   const input = (id: string, value: string, attrs: Record<string, unknown> = {}) => h("input", { id, value, autocomplete: "off", ...attrs });
   const field = (label: string, el: HTMLInputElement) => h("div", {}, h("label", { for: el.id }, label), el);
   const cap = input("treasury-cap", "1", { inputmode: "decimal" }), days = input("treasury-days", "1", { inputmode: "decimal" }), deposit = input("treasury-deposit", "1", { inputmode: "decimal" });
@@ -238,14 +250,75 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     for (const el of live) el.disabled = true;
     return () => { for (const el of [...live, ...buttons]) el.disabled = false; };
   }
-  const guard = (f: () => Promise<void>) => async () => {
-    if (running) return;
-    running = true; began = now(); validate();
+  const guard = (f: () => Promise<void>, whileOpen = false) => async () => {
+    if (running || (left && !whileOpen)) return;
+    running = true; began = now(); approval = undefined; validate();
+    if (!left) openNote.replaceChildren();
     const unlock = lockForm();
     keepLog = false;
     try { await f(); } catch (e) { const text = reason(e, unit); keepLog = text.startsWith("Cancelled:"); say(text); }
-    finally { running = false; began = undefined; unit = qor; unlock(); validate(); }
+    finally { running = false; began = undefined; unit = qor; unlock(); validate(); lockWhileOpen(); }
   };
+  const openKey = (t: Hex) => `tripwire.open.${t.toLowerCase()}`;
+  // While a request is left with the wallet, only what is needed to settle it stays usable: the wallet, Refresh, the backup file and the notice's own buttons.
+  function lockWhileOpen() {
+    if (!left) return;
+    for (const el of element.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>("input, select, button")) if (!el.dataset.settles && !out.contains(el)) el.disabled = true;
+  }
+  function drawOpen(done = "") {
+    const o = left;
+    if (!o) { openNote.replaceChildren(done ? h("div", { class: "result ok" }, done) : ""); return; }
+    const settle = (label: string, f: () => Promise<void>) => h("button", { class: "ghost", "data-settles": "1", onclick: guard(f, true) }, label);
+    openNote.replaceChildren(h("div", { class: "result no" }, h("b", {}, `${o.label} was handed to the wallet and may still be open there. `),
+      o.pq ? `It carries a post-quantum approval that stays valid until ${new Date(Number(o.pq.deadline) * 1000).toLocaleTimeString()}. Approving that wallet window, from any account, would still carry out the action. This page stays locked until the approval has been used, voided or has expired. Reject or close the wallet window, then void the approval: `
+        : `Approving that wallet window would still send it from ${o.account}. Reject or close it in the wallet. This page stays locked until the transaction is seen on Diana or you confirm below that the window is gone. `,
+      o.pq && settle("Void it with the post-quantum keys", async () => { await voidApprovals(o.pq!.treasury); await render(); }),
+      !o.pq && settle("I rejected or closed that wallet window", async () => { if (left === o) settled(o, `${o.label}: you confirmed that the wallet window was rejected or closed. Press Refresh and check before starting again.`); await render(); }),
+      settle("Check again", async () => { await checkOpen(o); await render(); })));
+  }
+  function leaveOpen(o: OpenRequest) {
+    if (left) return; // the first request left with the wallet is the one being watched; a void for it shares its nonce
+    left = o;
+    try { if (o.pq) localStorage.setItem(openKey(o.pq.treasury), JSON.stringify({ ...o, from: String(o.from), pq: { treasury: o.pq.treasury, nonce: String(o.pq.nonce), deadline: String(o.pq.deadline) } })); } catch { /* the lock holds for this visit */ }
+    drawOpen(); void watchOpen(o);
+  }
+  function settled(o: OpenRequest, text: string) {
+    if (left !== o) return;
+    left = undefined;
+    try { if (o.pq) localStorage.removeItem(openKey(o.pq.treasury)); } catch { /* nothing kept */ }
+    drawOpen(text);
+    if (!running) { validate(); void render().catch(() => {}); }
+  }
+  async function checkOpen(o: OpenRequest, seen?: Hex) {
+    const [nonce, block] = o.pq ? await Promise.all([read<bigint>(o.pq.treasury, "nonce"), pub.getBlock()]) : [undefined, undefined];
+    const state = openState(o, { nonce, time: block?.timestamp, seen: !!seen });
+    if (state === "sent") settled(o, `${o.label}: the request left in the wallet was approved there and is on Diana (${seen}). Press Refresh and check the balances.`);
+    if (state === "spent") settled(o, `${o.label}: its post-quantum approval can no longer be used. It was either carried out or voided; press Refresh and check the balances to see which.`);
+    if (state === "expired") settled(o, `${o.label}: its post-quantum approval has expired unused and can no longer be carried out.`);
+  }
+  async function watchOpen(o: OpenRequest) {
+    for (let next = o.from; left === o;) {
+      try {
+        const latest = await pub.getBlockNumber();
+        let seen: Hex | undefined;
+        // At most 25 blocks a pass, so the nonce and deadline are checked promptly even when catching up after a reload.
+        for (let n = 0; next <= latest && left === o && !seen && n < 25; next++, n++) {
+          const block = await pub.getBlock({ blockNumber: next, includeTransactions: true });
+          seen = block.transactions.find((x) => x.from.toLowerCase() === o.account.toLowerCase() && x.to?.toLowerCase() === o.to.toLowerCase() && x.input.toLowerCase() === o.data.toLowerCase())?.hash;
+        }
+        if (left === o) await checkOpen(o, seen);
+        if (next <= latest) continue;
+      } catch { /* try again on the next pass */ }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+  /** Uses up the treasury's current nonce, so every approval signed for it, sent or not, stops working. */
+  async function voidApprovals(t: Hex) {
+    if (left) { await checkOpen(left); if (!left) return; }
+    const proof = await signed(t, (n, d) => treasuryDigests.cancel(t, n, d));
+    await act("Void unused approvals", t, encodeFunctionData({ abi, functionName: "cancelPQ", args: [proof] }), undefined, undefined, `Voiding every post-quantum approval signed so far for treasury ${t} that has not been used. Nothing is paid.`);
+    if (left) await checkOpen(left);
+  }
   function saveFile(file: Record_ | undefined = rec, suffix = "") {
     if (!file?.pqSeed) throw new Error("Load your backup file first.");
     const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
@@ -274,7 +347,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     const gas = padded < gasCeiling ? padded : gasCeiling;
     const wallet = createWalletClient({ account, chain: diana, transport: custom(provider) });
     let stop = () => {}, over = false;
-    const stopped = new Promise<never>((_, reject) => { stop = () => reject(new Error(`${label}: stopped waiting. If it is approved in the wallet later it is still sent, so press Refresh and check before trying again.`)); });
+    const stopped = new Promise<never>((_, reject) => { stop = () => reject(new StillOpen(`${label}: stopped waiting. The request was not taken back: if it is approved in the wallet it is still carried out.`)); });
     say(`${label}: approve it in your wallet. `, true, detail && h("b", {}, `${detail} `),
       h("span", {}, `${walletShows || `QoreX cannot name Tripwire's contracts, so it shows an "Unknown contract call" to ${to}, and it may ask you to approve twice.`} It counts up to about ${qor(windowCharge(gas, price) + (value ?? 0n))} against your EVM window.`));
     const stopButton = () => h("button", { class: "ghost", onclick: () => stop() }, "Stop waiting");
@@ -300,23 +373,33 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     stillLive(); // last check before the wallet opens; nothing is awaited between here and the request
     // From here the wallet has the request. If the account or network changes, the page stops at once and says why,
     // whatever the wallet then answers: some wallets answer a switch with a rejection and leave their window open.
-    const switched = new Promise<never>((_, reject) => { cancelWaiting = () => reject(new Error(cancelText(true))); });
+    const switched = new Promise<never>((_, reject) => { cancelWaiting = () => reject(new StillOpen(cancelText(true))); });
     switched.catch(() => {});
     const sending = wallet.sendTransaction({ to, data, value, gas }).catch(async (e) => {
       if (over) throw e; // the action already ended, by a cancel or by the transaction being seen on chain
       // A wallet can answer an account switch with a rejection before it tells the page about the switch, so ask it.
-      const live = await (getWallet().provider as { request?: (a: { method: string }) => Promise<readonly Hex[]> } | undefined)?.request?.({ method: "eth_accounts" }).catch(() => undefined);
-      if ((began && !isCurrent(began, now())) || (live && live[0]?.toLowerCase() !== account.toLowerCase())) throw new Error(cancelText(true));
-      if (rejected(e)) throw new Error(`${label}: rejected in the wallet. Nothing was sent.`);
+      const changed = async () => {
+        const live = await (getWallet().provider as { request?: (a: { method: string }) => Promise<readonly Hex[]> } | undefined)?.request?.({ method: "eth_accounts" }).catch(() => undefined);
+        return (began && !isCurrent(began, now())) || (live && live[0]?.toLowerCase() !== account.toLowerCase());
+      };
+      if (await changed()) throw new StillOpen(cancelText(true));
+      if (rejected(e)) {
+        // The switch can be reported a moment after the rejection it caused, so give it that moment before taking the wallet's word.
+        await new Promise((r) => setTimeout(r, 1500));
+        if (over) throw e;
+        if (await changed()) throw new StillOpen(cancelText(true));
+        throw new Error(rejectedText(label));
+      }
       if (/authori[sz]ation window|insufficient funds/i.test(e instanceof Error ? `${e.message} ${(e as { details?: string }).details ?? ""}` : "")) throw e;
       clearTimeout(stalled);
       say(`${label}: the wallet reported an error, but the request may still be waiting in QoreX, and it is sent if you approve it there. Do not click the button again. `, false,
         h("span", {}, `This page is watching Diana for the transaction. To give up, reject the request in QoreX first. (${reason(e)}) `), stopButton());
-      return Promise.race([onChain, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(
-        `${label}: not seen on Diana after three minutes. If a request is still waiting in QoreX, reject it there. Press Refresh and check the balances before trying again.`)), 180_000))]);
+      return Promise.race([onChain, new Promise<never>((_, reject) => setTimeout(() => reject(new StillOpen(
+        `${label}: not seen on Diana after three minutes. If a request is still waiting in QoreX, reject it there: approving it would still carry out the action.`)), 180_000))]);
     });
     let hash: Hex;
     try { hash = await Promise.race([sending, onChain, stopped, switched]); }
+    catch (e) { if (e instanceof StillOpen) leaveOpen({ label, account, to, data, from, pq: approval && to.toLowerCase() === approval.treasury.toLowerCase() ? approval : undefined }); throw e; }
     finally { clearTimeout(stalled); over = true; cancelWaiting = () => {}; sending.catch(() => {}); }
     say(`${label}: sent, waiting for the receipt.`, true);
     const receipt = await pub.waitForTransactionReceipt({ hash });
@@ -336,8 +419,11 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     const use = enrolled.filter((k): k is string => !!k).sort((x, y) => BigInt(x) < BigInt(y) ? -1 : 1).slice(0, Number(needed));
     if (BigInt(use.length) < needed) throw new Error(`This treasury needs ${needed} post-quantum keys to sign and ${use.length} ${use.length === 1 ? "is" : "are"} loaded. Load the other keys' backup files below.`);
     stillLive(); // the reads above took time; do not sign for an account that is no longer connected
+    const me = owner(), others = loadedElsewhere(use, loadedUnder, me);
+    if (others.length && keysAgreed !== me.toLowerCase()) throw new Error(`Not signed: the post-quantum keys loaded here were loaded while ${others.join(" and ")} was connected, and the connected account is now ${me}. If you switched accounts yourself, tick the box in the warning at the top of the treasury, or load the key files again; then repeat this.`);
     const deadline = block.timestamp + 3600n, message = hexToBytes(digest(nonce, deadline));
     const pairs = use.map((k) => mldsa87.keygen(hexToBytes(keys.get(k)!)));
+    approval = { treasury: t, nonce, deadline };
     return { deadline, pubkeys: pairs.map((kp) => toHex(kp.publicKey)), sigs: pairs.map((kp) => toHex(mldsa87.sign(kp.secretKey, message))) };
   }
   const BLOCKS = 10_000n; // Diana refuses eth_getLogs over a wider range
@@ -354,7 +440,8 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     return live.filter((k): k is Hex => !!k);
   }
 
-  connectBtn.onclick = guard(async () => { await connect(walletOut); });
+  connectBtn.dataset.settles = "1";
+  connectBtn.onclick = guard(async () => { await connect(walletOut); }, true);
   download.onclick = guard(async () => {
     const account = owner();
     if (!rec || !rec.pqSeed || rec.owner.toLowerCase() !== account.toLowerCase()) {
@@ -390,7 +477,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       } catch { /* another event */ }
     }
     if (!r.treasury) throw new Error("The transaction succeeded but no TreasuryCreated event was found. Keep your backup and the receipt.");
-    keys.clear(); confirmed.clear(); added.clear(); pending = undefined; keys.set(r.pqKeyHash.toLowerCase(), r.pqSeed!); chosen = NATIVE;
+    keys.clear(); loadedUnder.clear(); confirmed.clear(); added.clear(); pending = undefined; keys.set(r.pqKeyHash.toLowerCase(), r.pqSeed!); loadedUnder.set(r.pqKeyHash.toLowerCase(), owner()); chosen = NATIVE;
     remember(); saveFile();
     await render();
     out.append(h("div", { class: "result info" }, "A second backup file with the treasury's address was downloaded. Keep that one; it is the file this page loads later."));
@@ -398,7 +485,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
 
   another.onclick = guard(async () => {
     try { localStorage.removeItem(storageKey()); } catch { /* nothing was stored */ }
-    rec = undefined; keys.clear(); confirmed.clear(); added.clear(); pending = undefined; typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
+    rec = undefined; keys.clear(); loadedUnder.clear(); confirmed.clear(); added.clear(); pending = undefined; typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
     say("Ready for a new treasury. The one you had open is untouched on Diana; its backup file opens it again below.", true);
   });
 
@@ -452,6 +539,11 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     // The reads above take time. If the wallet's account changed or a newer drawing began meanwhile,
     // this one describes a page that no longer exists and must not be shown.
     if (!isCurrent(view, now()) || rec !== r) return;
+    if (!left) try {
+      // A request left with the wallet before a reload still locks the page.
+      const kept = JSON.parse(localStorage.getItem(openKey(t)) ?? "null");
+      if (kept) { left = { ...kept, from: BigInt(kept.from), pq: { treasury: t, nonce: BigInt(kept.pq.nonce), deadline: BigInt(kept.pq.deadline) } }; drawOpen(); void watchOpen(left!); }
+    } catch { /* nothing kept */ }
     const assets = all.filter((x): x is Asset => !("unreadable" in x)), unreadable = all.filter((x) => "unreadable" in x).map((x) => x.token);
     if (!assets.some((x) => x.token.toLowerCase() === chosen.toLowerCase())) chosen = NATIVE;
     const isOwner = holder.toLowerCase() === me.toLowerCase(), isGuardian = guardian.toLowerCase() === me.toLowerCase();
@@ -490,6 +582,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
         await fn(); await render();
         if (followUp) out.append(followUp);
       }) }, label);
+    const refreshButton = h("button", { class: "ghost", "data-settles": "1", onclick: guard(async () => { if (left) await checkOpen(left); await render(); }, true) }, "Refresh");
     const forget = (token: Hex) => button("Stop showing", async () => {
       r.tokens = (r.tokens ?? []).filter((x) => x.toLowerCase() !== token.toLowerCase());
       if (chosen.toLowerCase() === token.toLowerCase()) chosen = NATIVE;
@@ -504,8 +597,14 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       say("Token added to this page's view of the treasury. Nothing was sent.", true);
     };
     const standIn = cur.token.toLowerCase() === standInToken.toLowerCase();
+    const elsewhere = loadedElsewhere([...keys.keys()], loadedUnder, me);
+    const agree = h("input", { type: "checkbox", id: "treasury-keys-agree", "data-settles": "1", checked: keysAgreed === me.toLowerCase(), style: "width:auto;display:inline-block;margin-right:0.5em;vertical-align:middle" });
+    agree.onchange = () => { keysAgreed = agree.checked ? me.toLowerCase() : undefined; };
     const parts: Child[] = [
       h("h3", {}, "Your treasury"), h("p", { class: "note" }, link(addrUrl(t), t)),
+      elsewhere.length > 0 && h("div", { class: "result no" }, h("b", {}, "The post-quantum keys loaded here were loaded under another account. "),
+        `They were loaded while ${elsewhere.join(" and ")} was connected. The connected account is now ${me}, and anything those keys sign is sent from it: payments, calls, key changes and replacing the owner. Continue only if you switched accounts yourself. `,
+        h("label", { for: agree.id }, agree, `Use the loaded keys from ${me}`)),
       isOwner && r.owner.toLowerCase() !== me.toLowerCase() && h("div", { class: "result info" }, h("b", {}, "This treasury was created by another account. "),
         `${r.owner} created it and ownership was moved to yours. Whoever holds its post-quantum keys can move everything in it, so deposit only if every one of those keys is yours.`),
       !isOwner && h("div", { class: "result no" }, h("b", {}, "The connected account is not this treasury's owner. "),
@@ -602,7 +701,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
             const proof = await signed(t, (n, d) => treasuryDigests.addKey(t, n, d, p.hash));
             const possession = toHex(mldsa87.sign(kp.secretKey, hexToBytes(treasuryDigests.enroll(t, p.hash))));
             await act("Add key", t, encodeFunctionData({ abi, functionName: "addKeyPQ", args: [toHex(kp.publicKey), possession, proof] }), undefined, undefined, `Enrolling a new post-quantum key, ${p.hash}.`);
-            keys.set(p.hash.toLowerCase(), p.seed); confirmed.add(p.hash.toLowerCase()); added.add(p.hash.toLowerCase());
+            keys.set(p.hash.toLowerCase(), p.seed); loadedUnder.set(p.hash.toLowerCase(), owner()); confirmed.add(p.hash.toLowerCase()); added.add(p.hash.toLowerCase());
             pending = undefined;
           }, true, !pending.readBack),
           pending && button("Discard the new key", async () => {
@@ -623,7 +722,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
             requireKeysRemain({ enrolled, confirmed, threshold: needed, remove: gone });
             const proof = await signed(t, (n, d) => treasuryDigests.removeKey(t, n, d, gone));
             await act("Remove key", t, encodeFunctionData({ abi, functionName: "removeKeyPQ", args: [gone, proof] }), undefined, undefined, `Removing the post-quantum key ${gone}. It will never be able to sign for this treasury again.`);
-            keys.delete(gone.toLowerCase()); confirmed.delete(gone.toLowerCase());
+            keys.delete(gone.toLowerCase()); loadedUnder.delete(gone.toLowerCase()); confirmed.delete(gone.toLowerCase());
             // Keep the record this browser reopens pointed at a key that is still enrolled.
             if (r.pqKeyHash.toLowerCase() === gone.toLowerCase()) {
               const next = enrolled.find((k) => k.toLowerCase() !== gone.toLowerCase() && confirmed.has(k.toLowerCase()));
@@ -663,12 +762,16 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
           h("button", { class: "ghost", onclick: preset(standInToken, "approve(address,uint256)", `${standInStaking}, 10000000000000000000`) }, "Example: approve the stand-in staking contract for 10 tokens"),
           h("button", { class: "ghost", onclick: preset(standInStaking, "stake(uint256)", "10000000000000000000") }, "Example: stake 10 stand-in tokens")),
         h("p", { class: "note" }, "The two examples use Tripwire's stand-in token and a stand-in staking contract that only records a balance. They are not real Diana assets or a real protocol. Stake after approve, and only if the treasury holds 10 stand-in tokens.")),
-      h("p", { class: "note" }, "Not on this page: cancelling a signed approval that has not been used. It exists in the contract and is shown in the receipts below; use the scripts in the repository for it."),
-      button("Refresh", async () => {}, true)];
+      h("div", { class: "card" }, h("h3", {}, "Void unused approvals"),
+        h("p", { class: "note" }, "Every post-quantum approval is signed for the treasury's current nonce and is good for an hour, whoever sends it. If you rejected or abandoned a request and are not sure its wallet window is gone, this uses the nonce up so that request can never be carried out."),
+        button("Void unused approvals with the post-quantum keys", () => voidApprovals(t), true)),
+      refreshButton];
     dashboard.replaceChildren(...parts.filter((x): x is Node | string => !!x));
+    lockWhileOpen();
   }
 
   const load = h("input", { type: "file", id: "treasury-backup", accept: ".json,application/json" });
+  load.dataset.settles = "1";
   load.onchange = guard(async () => {
     const file = load.files?.[0];
     if (!file) return;
@@ -685,13 +788,13 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     }
     await check(candidate);
     const same = rec?.treasury?.toLowerCase() === candidate.treasury.toLowerCase();
-    if (!same) { keys.clear(); confirmed.clear(); added.clear(); pending = undefined; chosen = NATIVE; }
-    keys.set(candidate.pqKeyHash.toLowerCase(), candidate.pqSeed); confirmed.add(candidate.pqKeyHash.toLowerCase());
+    if (!same) { keys.clear(); loadedUnder.clear(); confirmed.clear(); added.clear(); pending = undefined; chosen = NATIVE; }
+    keys.set(candidate.pqKeyHash.toLowerCase(), candidate.pqSeed); loadedUnder.set(candidate.pqKeyHash.toLowerCase(), owner()); confirmed.add(candidate.pqKeyHash.toLowerCase());
     if (same && rec) { if (!rec.pqSeed) rec.pqSeed = candidate.pqSeed, rec.pqKeyHash = candidate.pqKeyHash; } else rec = candidate;
     remember();
     load.value = "";
     await render(); say(same && keys.size > 1 ? `Key verified. ${keys.size} keys are loaded for this treasury.` : "Backup verified against the treasury on Diana.", true);
-  });
+  }, true);
 
   const element = h("section", { id: "own-treasury", class: "vault-section treasury-section" },
     sectionHeading("Create a treasury of your own", "A wallet on the Diana testnet creates it through the factory. The post-quantum key is made in this page and saved to a file you keep."),
@@ -702,7 +805,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       h("p", { class: "note" }, "The backup file holds the post-quantum key. Anyone with it can move everything, and without it nothing above the limit can ever move. It stays in this page's memory only and is never stored in the browser. Your account needs a registered post-quantum key and an open EVM window on QoreChain before it can send any EVM transaction."),
       windowNote,
       download, h("label", { for: saved.id }, saved, "I saved the file and understand that losing it locks the treasury above its limit"), create, another),
-    dashboard, out,
+    dashboard, openNote, out,
     h("div", { class: "card" }, h("h3", {}, "Open a treasury from its backup file"),
       h("p", {}, "Connect a wallet, then choose a backup file. With a treasury open, choosing another of its keys' files adds that key for signing."), field("Backup file", load)));
   validate();
@@ -711,6 +814,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     pass++; // whatever is still being drawn was for the previous account
     if (!keepLog) out.replaceChildren(); // receipts and notes in the log were for the previous account
     keepLog = false;
+    keysAgreed = undefined; // agreeing to use another account's loaded keys holds for one connection only
     cancelWaiting();
     const account = getWallet().account;
     if (account) connectBtn.textContent = `${account.slice(0, 6)}…${account.slice(-4)}`;
@@ -718,15 +822,15 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       // The same in both directions: an open treasury and the keys loaded for it stay, redrawn for the new account.
       dashboard.replaceChildren(); validate();
       try { await render(); } catch (e) { say(reason(e)); }
-      validate();
+      validate(); lockWhileOpen();
       return;
     }
-    rec = undefined; keys.clear(); confirmed.clear(); added.clear(); pending = undefined; typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
+    rec = undefined; keys.clear(); loadedUnder.clear(); confirmed.clear(); added.clear(); pending = undefined; typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
     if (account) connectBtn.textContent = `${account.slice(0, 6)}…${account.slice(-4)}`;
     try {
       const stored = account && localStorage.getItem(storageKey());
       if (stored) { const candidate = parse(JSON.parse(stored), owner()); await check(candidate); rec = candidate; validate(); await render(); }
     } catch (e) { say(reason(e)); }
-    validate();
+    validate(); lockWhileOpen();
   } };
 }

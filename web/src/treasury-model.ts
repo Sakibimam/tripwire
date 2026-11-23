@@ -107,7 +107,9 @@ export function resolveCall(form: { fn: string; args: string; data: string }): {
 }
 
 const MAX = (1n << 256n) - 1n;
-const spending = parseAbi(["function approve(address spender, uint256 amount)", "function increaseAllowance(address spender, uint256 addedValue)",
+const spending = parseAbi(["function transferOwnership(address newOwner)", "function renounceOwnership()",
+  "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+  "function approve(address spender, uint256 amount)", "function increaseAllowance(address spender, uint256 addedValue)",
   "function transfer(address to, uint256 amount)", "function transferFrom(address from, address to, uint256 amount)", "function setApprovalForAll(address operator, bool approved)"]);
 /**
  * Everything the owner is about to approve, in words: the contract, the QOR sent, the call as
@@ -123,7 +125,12 @@ export function describeCall(c: { target: Hex; value: bigint; data: Hex; typed?:
     if (d.functionName === "transfer") lines.push(`This sends ${d.args[1]} base units of that contract's token to ${d.args[0]}.`);
     if (d.functionName === "transferFrom") lines.push(`This moves ${d.args[2]} base units of that contract's token from ${d.args[0]} to ${d.args[1]}.`);
     if (d.functionName === "setApprovalForAll") lines.push(d.args[1] ? `This lets ${d.args[0]} move every token of that collection the treasury holds.` : `This withdraws ${d.args[0]}'s permission over that collection.`);
-  } catch { /* not one of the calls with a known meaning */ }
+    if (d.functionName === "transferOwnership") lines.push(`This hands control of that contract to ${d.args[0]}. It may not be reversible.`);
+    if (d.functionName === "renounceOwnership") lines.push("This gives up control of that contract for good. It is not reversible.");
+    if (d.functionName === "permit") lines.push(`This presents a signed permit that lets ${d.args[1]} take ${units(d.args[2])} of ${d.args[0]}'s tokens at that contract.`);
+  } catch {
+    lines.push(`Unknown call: this page cannot tell what function ${c.data.slice(0, 10)} does at that contract. It may move tokens or hand over control, and it may not be reversible. Send it only if you know that contract and have checked the calldata yourself.`);
+  }
   lines.push(`Full calldata: ${c.data}`);
   return lines;
 }
@@ -144,5 +151,32 @@ export const keepOpen = (rec: { treasury?: string } | undefined, account: Hex | 
 
 /** What the page says when an account or network change ends an action, before or after the wallet was given the request. */
 export const cancelText = (walletHasRequest: boolean) => walletHasRequest
-  ? "Cancelled: the wallet's account or network changed while the wallet was waiting for your approval. If a QoreX window for this request is still open, reject or close it there: it was made for the previous account. Then press Refresh and check before starting again."
+  ? "Cancelled: the wallet's account or network changed while the wallet was waiting for your approval. If a QoreX window for this request is still open, reject or close it there: it was made for the previous account, and approving it would still carry out the action."
   : "Cancelled: the wallet's account or network changed while this was in progress. Nothing was sent. Check the page, which now shows the account connected, and start again.";
+
+/** What the page says when the wallet answers with a rejection. The wallet's word is all the page has, so it says no more than that. */
+export const rejectedText = (label: string) =>
+  `${label}: the wallet answered that the request was rejected, and this page sent nothing. If a wallet window for it is still open, reject or close it there: approving it would still carry out the action.`;
+
+/**
+ * A request the page handed to the wallet and then stopped waiting for. The page cannot take it
+ * back, so it stays locked until the request can no longer be carried out.
+ */
+export type OpenRequest = { label: string; account: Hex; to: Hex; data: Hex; from: bigint; pq?: { treasury: Hex; nonce: bigint; deadline: bigint } };
+
+/**
+ * Whether a request left with the wallet can still be carried out. One carrying a post-quantum
+ * approval is dead once the treasury's nonce has moved on or its deadline has passed, and not before.
+ */
+export function openState(o: OpenRequest, chain: { nonce?: bigint; time?: bigint; seen?: boolean }): "open" | "sent" | "spent" | "expired" {
+  if (chain.seen) return "sent";
+  if (o.pq && chain.nonce !== undefined && chain.nonce > o.pq.nonce) return "spent";
+  if (o.pq && chain.time !== undefined && chain.time > o.pq.deadline) return "expired";
+  return "open";
+}
+
+/** The accounts, other than the one connected, that were connected when the given keys were loaded. */
+export function loadedElsewhere(use: string[], loadedUnder: Map<string, string>, account: string): string[] {
+  const others = use.map((k) => loadedUnder.get(k.toLowerCase())).filter((a): a is string => !!a && a.toLowerCase() !== account.toLowerCase());
+  return [...new Set(others.map((a) => a.toLowerCase()))];
+}

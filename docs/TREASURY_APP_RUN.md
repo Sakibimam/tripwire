@@ -52,7 +52,7 @@ in different browsers, and the QoreX extension itself.
 
 ## Walks with the real QoreX extension
 
-Three walks of the same page were done by a separate tester with the QoreX wallet extension, on
+Four walks of the same page were done by a separate tester with the QoreX wallet extension, on
 another treasury, `0x39d04737b0855fC5DC83C0F2c6B3432f963e9677`, created through the same factory.
 They are recorded here as the tester reported them. The first two walks' transaction hashes are
 not listed in this file; they are in that treasury's history on Diana.
@@ -62,6 +62,7 @@ not listed in this file; they are in that treasury's history on Diana.
 | `7c62031` | 15, all status 1 | A token limit, everyday and post-quantum token payments, a payment over the limit refused in the page, a token deposit, a second key, 1 to 2 keys required, a payment signed by both, a payment refused with one key loaded, back to 1, removing a lost key with the other key alone, a replacement key, and the owner replaced and restored from a session that was not the owner. About 1.9 QOR of the EVM window was used; adding a key and the two-signature payment were the largest at about 0.48M gas each. |
 | `5ef19ac` | 13, all status 1 | The wallet's token balance message, minting the stand-in token to the wallet, a token deposit, both contract calls (approve, then stake 10 tokens; the staking contract recorded 10 for the treasury), a backup read back, 2 of 3 keys, and the owner replaced from a second account `0x187d80c08381058e4aa2e97a31aCCb4F687cb9d4` and back. |
 | `a04bfdb` | 2, both status 1 | A new key enrolled only after its backup was read back (`0x0b462f8a5c84a67c506f276bde02b8ed947267b269e1292ebf1a3188439104d9`), an approve call from the call form (`0xedaa4a79a729dfc889562635e3e71196b2555333de591ca73933a50e9f168685`; the allowance read 10 stand-in tokens), account switching in both directions, and an account switch while QoreX was waiting on a stake call: nothing was sent, and approving the leftover QoreX window afterwards sent nothing either (both nonces unchanged after 30 seconds). |
+| `1dcf2ed` | 1, status 1 | A short pass over the three changes made after the third walk: the cancel message on an account switch while QoreX was waiting, the plain rejection wording, the note after "Discard the new key", buttons disabled while an action runs, and the log cleared on a switch. All behaved as described. The stake call from the first account landed (`0x194a114d420c0b3ef2e6282aa2e2d4fb9a62619d2e86d1c9e04c91d1e3cdb384`); the staking contract then recorded 20 stand-in tokens for the treasury. |
 
 After the second walk the treasury needs 2 of 3 keys, its owner is the first account again, and it
 holds about 0.11 QOR and 84 stand-in tokens.
@@ -85,5 +86,19 @@ What the walks found, and what the page does now:
 Not done with QoreX: a wallet error while a request is still pending (QoreX kept the request and
 gave no error), a network change (QoreX only switches by moving to mainnet in developer mode), the
 owner being changed behind the page's back before a deposit, "Stop showing" on an unreadable
-token, an account switch during the page's own steps before QoreX opens, and the last three
-changes above, which were made after the walks.
+token, and an account switch during the page's own steps before QoreX opens.
+
+After the fourth walk a review of the page with a stand-in wallet (not QoreX) led to four more
+changes, none of which has been walked with QoreX:
+
+- "Stop waiting" no longer unlocks the page. A request handed to the wallet cannot be taken back,
+  and one that carries a post-quantum approval can be carried out by anyone for an hour. The page
+  stays locked until that approval has been used, voided or has expired, and offers to void it
+  with the post-quantum keys (`cancelPQ`). The lock is kept in this browser across a reload; it
+  does not reach another browser or device.
+- When the connected account is not the one that was connected when the keys were loaded, the
+  page says so and signs nothing until that account ticks a box or the key files are loaded again.
+- A wallet rejection is reported as the wallet's answer, with a reminder that approving a window
+  that is still open would carry out the action.
+- A call the page cannot decode is labelled unknown and possibly irreversible; `permit`,
+  `transferOwnership` and `renounceOwnership` are described in words.

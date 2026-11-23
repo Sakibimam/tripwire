@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NATIVE, cancelText, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, isPendingKey, keepOpen, requireReadBack, type Asset, type PendingKey } from "./src/treasury-model";
+import { NATIVE, cancelText, rejectedText, openState, loadedElsewhere, type OpenRequest, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, isPendingKey, keepOpen, requireReadBack, type Asset, type PendingKey } from "./src/treasury-model";
 
 const A = "0x1111111111111111111111111111111111111111" as const, B = "0x2222222222222222222222222222222222222222" as const, T = "0x3333333333333333333333333333333333333333" as const;
 const k1 = `0x${"01".repeat(32)}` as const, k2 = `0x${"02".repeat(32)}` as const;
@@ -107,4 +107,37 @@ test("a cancel after the wallet was given the request says so and points at the 
   assert.match(cancelText(false), /^Cancelled: .*Nothing was sent/);
   assert.match(cancelText(true), /^Cancelled: .*still open, reject or close it there/);
   assert.doesNotMatch(cancelText(true), /rejected in the wallet/);
+});
+
+test("a request left with the wallet stays open until its approval is used, voided or expired", () => {
+  const o: OpenRequest = { label: "Pay", account: A, to: T, data: "0x12345678", from: 1n, pq: { treasury: T, nonce: 4n, deadline: 5000n } };
+  assert.equal(openState(o, { nonce: 4n, time: 5000n }), "open");
+  assert.equal(openState(o, {}), "open"); // a failed read never unlocks
+  assert.equal(openState(o, { nonce: 5n, time: 10n }), "spent");
+  assert.equal(openState(o, { nonce: 4n, time: 5001n }), "expired");
+  assert.equal(openState(o, { nonce: 4n, time: 10n, seen: true }), "sent");
+  // without a post-quantum approval there is nothing to expire: only the transaction itself settles it
+  assert.equal(openState({ ...o, pq: undefined }, { nonce: 9n, time: 9999n }), "open");
+});
+
+test("keys loaded under another account are named, and the account that loaded them is not", () => {
+  const under = new Map([["0xaa", A], ["0xbb", B]]);
+  assert.deepEqual(loadedElsewhere(["0xAA", "0xbb"], under, B), [A.toLowerCase()]);
+  assert.deepEqual(loadedElsewhere(["0xaa"], under, A.toUpperCase().replace("0X", "0x")), []);
+  assert.deepEqual(loadedElsewhere([], under, B), []);
+});
+
+test("a rejection is reported as the wallet's answer and both notices say an open window would still act", () => {
+  assert.match(rejectedText("Pay"), /^Pay: the wallet answered that the request was rejected, and this page sent nothing\./);
+  assert.match(rejectedText("Pay"), /approving it would still carry out the action/);
+  assert.match(cancelText(true), /approving it would still carry out the action/);
+});
+
+test("calls that hand over control, permits and calls the page cannot decode are labelled", () => {
+  const say = (data: `0x${string}`) => describeCall({ target: T, value: 0n, data }).join(" ");
+  assert.match(say(callData("transferOwnership(address)", B)), new RegExp(`hands control of that contract to ${B}`, "i"));
+  assert.match(say(callData("renounceOwnership()", "")), /not reversible/);
+  assert.match(say(callData("permit(address,address,uint256,uint256,uint8,bytes32,bytes32)", `${A}, ${B}, 7, 9, 27, 0x${"11".repeat(32)}, 0x${"22".repeat(32)}`)), /signed permit that lets .* take up to 7 base units/);
+  assert.match(say("0xdeadbeef"), /Unknown call: .*0xdeadbeef.*may not be reversible/);
+  assert.doesNotMatch(say(callData("approve(address,uint256)", `${B}, 7`)), /Unknown call/);
 });
