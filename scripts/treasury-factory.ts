@@ -82,7 +82,7 @@ const deployTx = await w.sendTransaction({ data: (bytecode + encodeAbiParameters
 const drc = await pub.waitForTransactionReceipt({ hash: deployTx, timeout: 120_000 });
 if (drc.status !== "success" || !drc.contractAddress) throw new Error("factory deployment failed");
 const factory = drc.contractAddress;
-out.TripwireTreasuryFactory = { address: factory, deployTx };
+out.TripwireTreasuryFactory = { address: factory, deployTx, deployBlock: Number(drc.blockNumber) };
 save(); await sleep(2500);
 console.log("factory", factory, "canonical:", await pub.readContract({ address: factory, abi, functionName: "canonicalRegistry" }));
 

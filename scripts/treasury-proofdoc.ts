@@ -25,7 +25,7 @@ treasury created with \`rehearsal = true\`, both made through the factory.
 
 | Contract | Address | Created in |
 |---|---|---|
-| First TripwireTreasuryFactory (no registry check) | \`${b.TripwireTreasuryFactory.address}\` | ${tx(b.TripwireTreasuryFactory.nativeTx)} |
+| First TripwireTreasuryFactory (superseded, no registry check; do not use) | \`${b.TripwireTreasuryFactory.address}\` | ${tx(b.TripwireTreasuryFactory.nativeTx)} |
 | Rehearsal registry (has a drill rung) | \`${b.registry}\` | step 1 |
 | Rehearsal treasury | \`${b.treasury}\` | step 2 |
 | Production treasury on the same registry | \`${b.productionTreasury}\` | step 14 |
@@ -47,7 +47,10 @@ factory that did not check the registry, which is why its step 14 could create a
 treasury on a rehearsal registry. The current factory, \`${c.TripwireTreasuryFactory.address}\`
 (${tx(c.TripwireTreasuryFactory.nativeTx)}), is deployed with the canonical registry
 \`${c.canonicalRegistry}\`. It creates a production treasury only on that address and a
-rehearsal only on a registry it made itself; what a registry says about itself is not consulted.
+rehearsal only on a registry it made itself. Its constructor calls the registry's \`isCanonical()\`
+once, as a deploy-time check; \`createTreasury\` never asks the registry anything and compares
+addresses only. The first factory is superseded and still live: do not create anything through
+it, and do not treat its \`TreasuryCreated\` events as proof of a genuine treasury.
 
 ${head}
 ${table(c.steps)}

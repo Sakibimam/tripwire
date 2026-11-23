@@ -89,9 +89,9 @@ export function treasuryShelf(docs: string, own: HTMLElement) {
         link(addrUrl(rehearsal.TripwireTreasuryFactory.address), short(rehearsal.TripwireTreasuryFactory.address)), ", where the script holds the alarm key."),
       table("the rehearsal", b),
       h("h3", { style: "margin-top:22px" }, `What the current factory accepts and refuses · ${factoryRecord.steps.length} receipts`),
-      h("p", { class: "sub" }, "The rehearsal above used a first factory with no check on the registry. The current factory ",
+      h("p", { class: "sub" }, "The rehearsal above used a first factory with no check on the registry. It is superseded: do not create anything through it, and a treasury it reports is not proof of a genuine one. The current factory ",
         link(addrUrl(factoryRecord.TripwireTreasuryFactory.address), short(factoryRecord.TripwireTreasuryFactory.address)),
-        " creates a production treasury only on the canonical registry, and a rehearsal only on a registry it made itself."),
+        " creates a production treasury only on the canonical registry, and a rehearsal only on a registry it made itself. This page accepts a treasury only if this factory's own creation event records it."),
       table("the factory", factoryRecord.steps as Step[]),
       h("p", { class: "note" }, h("a", { href: `${docs}treasury.html` }, "Read how the treasury works in the docs"))));
   shelf.addEventListener("toggle", () => { if (shelf.open && !loaded) { loaded = true; void refresh(); } });

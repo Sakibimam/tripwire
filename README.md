@@ -110,7 +110,8 @@ else) and what a treasury needs on top:
 - the first key bound at creation, with its signature covering every setting.
 
 `TripwireTreasuryFactory` creates treasuries and rehearsal registries. It accepts a production
-treasury only on the canonical registry and a rehearsal only on a registry it made itself. `scripts/watch.ts` reads
+treasury only on the canonical registry and a rehearsal only on a registry it made itself, by
+comparing addresses; its constructor checks the registry's `isCanonical()` once at deployment. `scripts/watch.ts` reads
 a treasury's events, posts alerts to a webhook and can freeze as the guardian. It is a script
 someone has to keep running, not a hosted service.
 
@@ -121,7 +122,8 @@ someone has to keep running, not a hosted service.
 
 [docs/TREASURY_PROOF.md](docs/TREASURY_PROOF.md) records 58 transactions: 33 on the treasury above, 19 on a
 rehearsal treasury showing a watcher-driven guardian freeze and the alarm levels (made with a
-first factory, `0xc0e3aa7730f4c92b567aae382c78d6ab772cb065`, that had no registry check), and 6
+first factory, `0xc0e3aa7730f4c92b567aae382c78d6ab772cb065`, that had no registry check and is
+superseded: do not use it or trust its `TreasuryCreated` events), and 6
 showing what the current factory accepts and refuses. Not covered: no recovery if every post-quantum key is lost, the period is fixed at
 creation, and the token and staking contracts in the record are test stand-ins. The treasury had
 an independent attack review during development and no formal audit.

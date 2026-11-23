@@ -8,6 +8,8 @@ import { h, link, sectionHeading, type Child } from "./dom";
 import { amount, configuration } from "./vault-model";
 
 const factory = deployed.TripwireTreasuryFactory.address as Hex;
+const factoryBlock = BigInt(deployed.TripwireTreasuryFactory.deployBlock);
+const LOG_SPAN = 10_000n; // Diana refuses eth_getLogs over a wider range
 // The treasury reuses some of the vault's error names with a different meaning.
 const treasuryReasons: Record<string, string> = {
   OwnerKeyFrozen: "the everyday key is frozen or stopped; only the post-quantum key can pay now",
@@ -75,7 +77,7 @@ export const treasuryDigests = {
 
 type Record_ = {
   kind: "tripwire-treasury"; chainId: number; owner: Hex; registry: Hex; factory: Hex; treasury?: Hex;
-  pqSeed?: Hex; pqKeyHash: Hex; capNormal: string; period: string; initialDeposit: string;
+  pqSeed?: Hex; pqKeyHash: Hex; capNormal: string; period: string; initialDeposit: string; createdBlock?: string;
 };
 function parse(value: unknown, owner: Hex): Record_ {
   const r = value as Record_;
@@ -85,9 +87,10 @@ function parse(value: unknown, owner: Hex): Record_ {
   if (r.treasury !== undefined && !isAddress(r.treasury)) throw new Error("Invalid treasury address.");
   if (!/^0x[0-9a-fA-F]{64}$/.test(r.pqKeyHash)) throw new Error("Invalid post-quantum key hash.");
   if (r.pqSeed !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(r.pqSeed)) throw new Error("Backup needs a 32-byte ML-DSA-87 seed.");
+  if (r.createdBlock !== undefined && !/^[0-9]{1,12}$/.test(r.createdBlock)) throw new Error("Invalid creation block.");
   configuration(r.capNormal, String(Number(r.period) / 86400), r.initialDeposit);
   return { kind: r.kind, chainId: r.chainId, owner: r.owner, registry: r.registry, factory: r.factory, treasury: r.treasury,
-    pqSeed: r.pqSeed, pqKeyHash: r.pqKeyHash, capNormal: r.capNormal, period: r.period, initialDeposit: r.initialDeposit };
+    pqSeed: r.pqSeed, pqKeyHash: r.pqKeyHash, capNormal: r.capNormal, period: r.period, initialDeposit: r.initialDeposit, createdBlock: r.createdBlock };
 }
 
 export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193Provider }, connect: (out: HTMLElement) => Promise<void>) {
@@ -189,7 +192,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       if (log.address.toLowerCase() !== factory.toLowerCase()) continue;
       try {
         const ev = decodeEventLog({ abi, data: log.data, topics: log.topics });
-        if (ev.eventName === "TreasuryCreated" && ev.args.owner.toLowerCase() === r.owner.toLowerCase()) r.treasury = ev.args.treasury;
+        if (ev.eventName === "TreasuryCreated" && ev.args.owner.toLowerCase() === r.owner.toLowerCase()) { r.treasury = ev.args.treasury; r.createdBlock = receipt.blockNumber.toString(); }
       } catch { /* another event */ }
     }
     if (!r.treasury) throw new Error("The transaction succeeded but no TreasuryCreated event was found. Keep your backup and the receipt.");
@@ -199,8 +202,27 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     out.append(h("div", { class: "result info" }, "A second backup file with the treasury's address was downloaded. Keep that one; it is the file this page loads later."));
   });
 
+  /**
+   * A treasury is genuine only if the current factory's own TreasuryCreated event records it for
+   * this owner on the canonical registry. What the contract at that address says about itself
+   * proves nothing: any contract can answer owner(), registry() and isPqKey() as it likes.
+   */
+  async function createdByFactory(r: Record_ & { treasury: Hex }) {
+    const find = async (fromBlock: bigint, toBlock: bigint) => (await pub.getContractEvents({ address: factory, abi, eventName: "TreasuryCreated",
+      args: { owner: r.owner, treasury: r.treasury, registry: addr.registry }, fromBlock, toBlock, strict: true }))
+      .some((l) => l.address.toLowerCase() === factory.toLowerCase() && l.args.rehearsal === false);
+    const latest = await pub.getBlockNumber();
+    const hint = r.createdBlock === undefined ? undefined : BigInt(r.createdBlock);
+    if (hint !== undefined && hint >= factoryBlock && hint <= latest && await find(hint, hint)) return true;
+    for (let from = factoryBlock; from <= latest; from += LOG_SPAN) {
+      const to = from + LOG_SPAN - 1n < latest ? from + LOG_SPAN - 1n : latest;
+      if (await find(from, to)) return true;
+    }
+    return false;
+  }
   async function check(r: Record_) {
     if (!r.treasury) return;
+    if (!await createdByFactory(r as Record_ & { treasury: Hex })) throw new Error("Tripwire's factory has no record of creating that treasury for this account. Do not send anything to that address.");
     const [actual, registry, isRehearsal, enrolled] = await Promise.all([read<Hex>(r.treasury, "owner"), read<Hex>(r.treasury, "registry"),
       read<boolean>(r.treasury, "rehearsal"), read<boolean>(r.treasury, "isPqKey", [r.pqKeyHash])]);
     if (actual.toLowerCase() !== owner().toLowerCase()) throw new Error("The connected account is not this treasury's owner.");

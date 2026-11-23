@@ -69,7 +69,7 @@ treasury created with `rehearsal = true`, both made through the factory.
 
 | Contract | Address | Created in |
 |---|---|---|
-| First TripwireTreasuryFactory (no registry check) | `0xc0e3aa7730f4c92b567aae382c78d6ab772cb065` | [open](https://explore.qore.network/tx/256A43D50D5B09633D08F90EFE3AD73F4F9785A66842E34B7CD732A08B1AE32E) |
+| First TripwireTreasuryFactory (superseded, no registry check; do not use) | `0xc0e3aa7730f4c92b567aae382c78d6ab772cb065` | [open](https://explore.qore.network/tx/256A43D50D5B09633D08F90EFE3AD73F4F9785A66842E34B7CD732A08B1AE32E) |
 | Rehearsal registry (has a drill rung) | `0x00be7b93B53D320C3e51eAc4549b572EE9041fd4` | step 1 |
 | Rehearsal treasury | `0x3Dc143e6aA7711AFdA21567b04F06a3f80B3b844` | step 2 |
 | Production treasury on the same registry | `0x727CbAA129bBa321041b04A6344D2adfF850Dd17` | step 14 |
@@ -108,7 +108,10 @@ factory that did not check the registry, which is why its step 14 could create a
 treasury on a rehearsal registry. The current factory, `0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0`
 ([open](https://explore.qore.network/tx/0D1A6622F44E4F8DB678ECAC799CA5EF29FD8EC84EA65608813CD1026721621E)), is deployed with the canonical registry
 `0xb447bc409490abc64cbac98821848640dbb334fa`. It creates a production treasury only on that address and a
-rehearsal only on a registry it made itself; what a registry says about itself is not consulted.
+rehearsal only on a registry it made itself. Its constructor calls the registry's `isCanonical()`
+once, as a deploy-time check; `createTreasury` never asks the registry anything and compares
+addresses only. The first factory is superseded and still live: do not create anything through
+it, and do not treat its `TreasuryCreated` events as proof of a genuine treasury.
 
 | # | What happens | Result | Explorer | EVM transaction hash |
 |---|---|---|---|---|

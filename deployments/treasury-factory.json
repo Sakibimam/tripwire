@@ -6,7 +6,8 @@
   "TripwireTreasuryFactory": {
     "address": "0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0",
     "deployTx": "0x1afd0d7dd797024524b4af5f5a3bd30ac587834a260ab57f233d8d83eb3d7b8e",
-    "nativeTx": "0D1A6622F44E4F8DB678ECAC799CA5EF29FD8EC84EA65608813CD1026721621E"
+    "nativeTx": "0D1A6622F44E4F8DB678ECAC799CA5EF29FD8EC84EA65608813CD1026721621E",
+    "deployBlock": 10610894
   },
   "ProductionTreasury": {
     "address": "0x84F9d7B3cB933D042e38cbc038dB1ea5425f5507"
