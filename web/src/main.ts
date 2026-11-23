@@ -11,6 +11,7 @@ import { h, link, sectionHeading, type Child } from "./dom";
 import { docsEntry, docsHome, introduction, keyRules, pageIndex, readiness } from "./editorial";
 import { spendingExample } from "./spending-example";
 import { payments } from "./payment-records";
+import { treasuryShelf } from "./treasury";
 
 const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
 const read = <T>(address: Hex, functionName: string, args: unknown[] = []) =>
@@ -410,7 +411,7 @@ document.getElementById("app")!.append(
   h("header", { class: "top" },
     h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
     h("nav", { class: "top-links", "aria-label": "Site navigation" },
-      h("a", { href: "#two-receipts" }, "Receipts"), h("a", { href: docsHome }, "Docs")),
+      h("a", { href: "#two-receipts" }, "Receipts"), h("a", { href: "#treasury" }, "Treasury"), h("a", { href: docsHome }, "Docs")),
     h("span", { class: "network-id" }, "Diana testnet")),
   h("main", { id: "main" },
     introduction(), h("div", { class: "page-content" },
@@ -419,6 +420,7 @@ document.getElementById("app")!.append(
     docsEntry(),
     h("div", { class: "library" },
       h("details", { class: "shelf" }, h("summary", {}, "What Tripwire can and can’t protect"), readiness(REPO)),
+      treasuryShelf(docsHome),
       tools))),
   h("footer", {},
     h("p", {}, "Tripwire · QoreChain Diana testnet"),

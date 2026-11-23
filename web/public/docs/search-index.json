@@ -476,5 +476,121 @@
         "title": "Can I inspect it without a wallet?"
       }
     ]
+  },
+  {
+    "title": "The treasury",
+    "url": "treasury.html",
+    "headings": [
+      {
+        "id": "why",
+        "title": "Why a second contract"
+      },
+      {
+        "id": "assets",
+        "title": "A limit for each asset"
+      },
+      {
+        "id": "pq",
+        "title": "What needs the post-quantum keys"
+      },
+      {
+        "id": "shared",
+        "title": "Shared approval and a backup key"
+      },
+      {
+        "id": "freeze",
+        "title": "Freeze"
+      },
+      {
+        "id": "creation",
+        "title": "Creation binds the key and the settings"
+      },
+      {
+        "id": "levels",
+        "title": "Alarm levels: production and rehearsal"
+      },
+      {
+        "id": "limits",
+        "title": "What it does not do"
+      }
+    ]
+  },
+  {
+    "title": "Watcher & guardian",
+    "url": "watcher.html",
+    "headings": [
+      {
+        "id": "what",
+        "title": "What it is"
+      },
+      {
+        "id": "alerts",
+        "title": "What it reports"
+      },
+      {
+        "id": "config",
+        "title": "Settings"
+      },
+      {
+        "id": "guardian",
+        "title": "Freezing as the guardian"
+      }
+    ]
+  },
+  {
+    "title": "TripwireTreasury & factory",
+    "url": "reference/treasury.html",
+    "headings": [
+      {
+        "id": "types",
+        "title": "Authorisation"
+      },
+      {
+        "id": "constructor",
+        "title": "Constructor"
+      },
+      {
+        "id": "spending",
+        "title": "Spending and calls"
+      },
+      {
+        "id": "control",
+        "title": "Control"
+      },
+      {
+        "id": "keys",
+        "title": "Keys and threshold"
+      },
+      {
+        "id": "views",
+        "title": "Views"
+      },
+      {
+        "id": "events",
+        "title": "Events"
+      },
+      {
+        "id": "factory",
+        "title": "TripwireTreasuryFactory"
+      }
+    ]
+  },
+  {
+    "title": "Treasury proof ledger",
+    "url": "treasury-proof.html",
+    "headings": [
+      {
+        "id": "addresses",
+        "title": "Addresses"
+      },
+      {
+        "id": "production",
+        "title": "The treasury on the canonical registry"
+      },
+      {
+        "id": "rehearsal",
+        "title": "A guardian freeze and the alarm levels"
+      }
+    ]
   }
 ]

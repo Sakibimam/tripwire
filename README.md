@@ -96,6 +96,34 @@ Levels only go up. There is no admin, no oracle and no upgrade path.
 | [`TripwireFactory`](src/TripwireFactory.sol) | Creates vaults, and sandboxes (a private registry whose rung-2 key the creator holds) so anyone can rehearse every level. |
 | [`CanaryPausedBridge`](src/examples/CanaryPausedBridge.sol) | A second, unrelated contract reading the same registry: it pauses operator releases at level 2 and always lets depositors withdraw. |
 
+## The treasury
+
+`TripwireVault` holds native QOR for one owner. `TripwireTreasury` is a second contract for a
+team's funds, with the same rule (an everyday key bounded by a limit, ML-DSA-87 for everything
+else) and what a treasury needs on top:
+
+- native QOR and ERC-20 tokens, with a separate everyday-key limit for each asset;
+- calls to other contracts (approve, stake, swap), only with a post-quantum signature;
+- limits, owner and guardian changed with a post-quantum signature;
+- a freeze the owner or a named guardian can set at once, lifted only by the post-quantum keys;
+- M of N post-quantum keys, and a second key as a backup;
+- the first key bound at creation, with its signature covering every setting.
+
+`TripwireTreasuryFactory` creates treasuries and rehearsal registries. `scripts/watch.ts` reads
+a treasury's events, posts alerts to a webhook and can freeze as the guardian. It is a script
+someone has to keep running, not a hosted service.
+
+| | Diana address |
+|---|---|
+| TripwireTreasury | `0x8526b5e38e2118a62bbaeb49043c4357f7845c4a` |
+| TripwireTreasuryFactory | `0xc0e3aa7730f4c92b567aae382c78d6ab772cb065` |
+
+[docs/TREASURY_PROOF.md](docs/TREASURY_PROOF.md) records 52 transactions against it: 33 on the
+treasury above, and 19 on a rehearsal treasury showing a watcher-driven guardian freeze and the
+alarm levels. Not covered: no recovery if every post-quantum key is lost, the period is fixed at
+creation, and the token and staking contracts in the record are test stand-ins. The treasury had
+an independent attack review during development and no formal audit.
+
 ## Live on the Diana testnet (chain 9800)
 
 | Contract | Address |

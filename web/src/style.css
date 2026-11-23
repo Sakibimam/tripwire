@@ -263,3 +263,7 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
   .intro h1 { font-size: 49px; }
   .intro small { margin-top: 6px; }
 }
+
+.treasury-section .grid { grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--border); border-radius: 4px; }
+.treasury-section .stat .v { font-size: 20px; }
+@media (max-width: 900px) { .treasury-section .grid { grid-template-columns: 1fr 1fr; } }
