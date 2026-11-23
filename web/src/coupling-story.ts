@@ -40,6 +40,17 @@ export function couplingStory() {
   let active = -1, targetFrame = 0, visible = false, pending = 0;
   let failed = false;
 
+  function chapterStops() {
+    const stacked = narrow.matches;
+    const plateHeight = stacked ? plate.offsetHeight : 0;
+    return pages.map((page, index) => {
+      const r = page.getBoundingClientRect();
+      const offset = stacked ? (index === 0 ? 0 : plateHeight)
+        : Math.max(0, window.innerHeight * .48 - r.height / 2);
+      return Math.max(0, window.scrollY + r.top - offset);
+    });
+  }
+
   function seek() {
     if (reduced.matches || !visible || failed || !film.duration || film.seeking) return;
     if (Math.abs(film.currentTime - targetFrame) > .018) {
@@ -51,21 +62,18 @@ export function couplingStory() {
   function render() {
     pending = 0;
     if (!visible) return;
-    const sticky = getComputedStyle(plate).position === "sticky";
-    const plateHeight = sticky && narrow.matches ? plate.offsetHeight : 0;
-    const sight = plateHeight + (window.innerHeight - plateHeight) * .48;
-    const centers = pages.map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
-    const page = sight < centers[1] ? clamp((sight-centers[0])/(centers[1]-centers[0])) :
-      1 + clamp((sight-centers[1])/(centers[2]-centers[1]));
-    const opening = narrow.matches && pages[0].getBoundingClientRect().bottom > 0;
-    const index = opening ? 0 : Math.round(page);
+    const [first, second, third] = chapterStops();
+    const y = window.scrollY;
+    const page = y < second ? clamp((y - first) / (second - first)) :
+      1 + clamp((y - second) / (third - second));
+    const index = Math.round(page);
     if (index !== active) {
       active = index;
       cap.textContent = index === 2 ? "0 QOR" : "1 QOR";
       poster.src = frame(index === 2 ? "open" : "closed");
       links.forEach((el,i) => i===index ? el.setAttribute("aria-current","step") : el.removeAttribute("aria-current"));
     }
-    const progress = opening ? 0 : page < 1.5 ? page * .4 : .6 + (page - 1.5) * .8;
+    const progress = page < 1.5 ? page * .4 : .6 + (page - 1.5) * .8;
     // Forty-nine 24 fps poses; the outer path stays joined throughout silent theft.
     targetFrame = Math.round(progress * 48) / 24;
     if (!reduced.matches && !failed && !film.hasAttribute("src") && film.canPlayType("video/mp4")) {
@@ -86,12 +94,9 @@ export function couplingStory() {
     const page = pages.find(p => link?.hash === `#${p.id}`);
     if (!page || !link) return;
     e.preventDefault();
-    const stickyHeight = page !== pages[0] && narrow.matches && getComputedStyle(plate).position === "sticky" ? plate.offsetHeight : 0;
-    const r = page.getBoundingClientRect();
-    const free = window.innerHeight-stickyHeight;
-    const offset = Math.max(stickyHeight, stickyHeight + .48*free - r.height/2);
+    const top = chapterStops()[pages.indexOf(page)];
     page.focus({ preventScroll: true });
-    window.scrollBy({ top: r.top - offset, behavior: reduced.matches ? "instant" : "smooth" });
+    window.scrollTo({ top, behavior: reduced.matches ? "instant" : "smooth" });
   });
   film.addEventListener("loadeddata", seek);
   story.addEventListener("focusin", e => {
