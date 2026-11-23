@@ -8,8 +8,7 @@ import { abi, addr, addrUrl, diana, digests, nativeHash, proofSteps, pub, qor, r
 import { breakDrill } from "./drill";
 import { realVault } from "./vault";
 import { h, link, sectionHeading, type Child } from "./dom";
-import { pageIndex, readiness } from "./editorial";
-import { couplingStory } from "./coupling-story";
+import { introduction, pageIndex, readiness } from "./editorial";
 import { spendingExample } from "./spending-example";
 import { payments } from "./payment-records";
 
@@ -370,7 +369,7 @@ function exposureDetails() {
     live.textContent = `Canonical testnet settings: ${qor(cap)} per ${hours} hours. With no public proof, up to ${qor(2n * cap)} can leave across a window boundary in a span of ${hours} hours, limited by the balance.`;
   }).catch(() => { live.textContent = "Diana is unavailable. The live cap and period could not be read."; });
   return h("details", { class: "exposure-detail" },
-    h("summary", {}, "How much can be lost across a window boundary?"),
+    h("summary", {}, "What happens when the allowance resets?"),
     h("p", {}, "The cap is fixed per window, not a rolling limit. Spending just before and just after a reset can take up to two caps in a span of one period. Another cap becomes available in each later period. A small vault can be emptied entirely. Windows reset on the first spend after expiry, not at midnight."),
     live, h("p", {}, "The ordinary key cannot raise the cap or change the owner or enrolled key. ", link(`${REPO}/blob/main/test/BoundedLoss.t.sol`, "Inspect the loss-bound test ↗")));
 }
@@ -380,21 +379,20 @@ function exposureDetails() {
 const ownVaultHeading = ownVault.element.querySelector(":scope > h2")!;
 ownVault.element.prepend(h("div", { class: "section-heading" }, ownVaultHeading));
 
-document.getElementById("app")!.append(
-  h("a", { class: "skip-link", href: "#main" }, "Skip to content"),
-  h("header", { class: "top" },
-    h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
-    h("span", { class: "network-id" }, "Diana testnet"),
-    h("nav", { class: "header-nav", "aria-label": "Main navigation" }, h("a", { href: "#loss" }, "How it works"), h("a", { href: "#two-receipts" }, "Evidence"), h("a", { href: "#real-vault" }, "Open a vault")), walletBtn),
-  h("main", { id: "main" },
-    walletStatus, couplingStory(), pageIndex(),
-    spendingExample(exposureDetails()),
-    keyReceipts(),
-    h("section", { id: "proof", class: "proof-section" },
+const receiptHistory = h("section", { id: "proof", class: "proof-section" },
       h("details", {}, h("summary", {}, `All ${proofSteps.length} receipts`),
         h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots. The explorer opens on Mainnet: click Testnet at its top once and the receipts load. The hash under each link is the EVM hash, for cast receipt or any RPC.`),
-        h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B"))),
-    readiness(REPO),
+        h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B")));
+
+const canaryNotes = h("section", { class: "claims-section" }, sectionHeading("What the canary can tell you"),
+      h("div", { class: "grid" },
+        h("div", { class: "card" }, h("h3", {}, "It needs public proof"), h("p", {}, "A valid canary proof changes the registry level. Losing an individual treasury key does not. Tripwire does not monitor wallets or send theft alerts.")),
+        h("div", { class: "card" }, h("h3", {}, "The keys have public origins"), h("p", {}, "The canonical canary public keys are derived from published phrases, not chosen by an operator. The registry can verify that derivation on chain.")),
+        h("div", { class: "card" }, h("h3", {}, "Any contract can read it"), h("p", {}, "The registry exposes one function, level(). The example bridge pauses operator releases at level 2 while depositors can still withdraw. ", link(addrUrl(addr.bridge), "See it"), "."))));
+
+const tools = h("details", { class: "shelf", id: "tools" },
+    h("summary", {}, "Open the testnet tools"),
+    pageIndex(), h("div", { class: "tools-wallet" }, walletBtn, walletStatus),
     h("section", { id: "vault", class: "vault-section" },
       sectionHeading("Live vault balance and allowance", "The Diana registry skips the drill level. It freezes everyday spending only after a valid secp256k1 canary proof."), statusBox),
     h("section", { id: "try", class: "demo-section" },
@@ -403,16 +401,37 @@ document.getElementById("app")!.append(
     ownVault.element,
     h("section", { id: "sandbox", class: "sandbox-section" },
       sectionHeading("Test the freeze in a sandbox", "A sandbox has its own registry and vault. Its rehearsal key lets you freeze everyday spending without affecting any other vault."), sandboxBox),
-    qanaryComparison(),
-    h("section", { class: "claims-section" }, sectionHeading("What the canary can tell you"),
-      h("div", { class: "grid" },
-        h("div", { class: "card" }, h("h3", {}, "It needs public proof"), h("p", {}, "A valid canary proof changes the registry level. Losing an individual treasury key does not. Tripwire does not monitor wallets or send theft alerts.")),
-        h("div", { class: "card" }, h("h3", {}, "The keys have public origins"), h("p", {}, "The canonical canary public keys are derived from published phrases, not chosen by an operator. The registry can verify that derivation on chain.")),
-        h("div", { class: "card" }, h("h3", {}, "Any contract can read it"), h("p", {}, "The registry exposes one function, level(). The example bridge pauses operator releases at level 2 while depositors can still withdraw. ", link(addrUrl(addr.bridge), "See it"), "."))))),
+    h("details", { class: "technical-notes" }, h("summary", {}, "Technical notes and comparison"),
+      qanaryComparison(), canaryNotes));
+
+document.getElementById("app")!.append(
+  h("a", { class: "skip-link", href: "#main" }, "Skip to content"),
+  h("header", { class: "top" },
+    h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
+    h("span", { class: "network-id" }, "Testnet demo")),
+  h("main", { id: "main" },
+    introduction(), spendingExample(exposureDetails()),
+    h("div", { class: "library" },
+      h("details", { class: "shelf", id: "evidence" }, h("summary", {}, "See the testnet receipts"), keyReceipts(), receiptHistory),
+      h("details", { class: "shelf" }, h("summary", {}, "What Tripwire can and can’t protect"), readiness(REPO)),
+      tools)),
   h("footer", {},
-    h("div", { class: "footer-brand" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire", h("span", {}, "Treasury controls on QoreChain")),
-    h("div", { class: "footer-bottom" }, h("p", {}, "Built for Build Before Q-Day on QoreChain Diana.", h("br"), "Testnet only. Unaudited by a third party."),
-      h("div", {}, link(REPO, "Source & threat model ↗"), link(SESSION, "Request changes ↗")))));
+    h("p", {}, "Tripwire · QoreChain Diana testnet"),
+    h("div", {}, link(REPO, "Documentation"), link(SESSION, "Request changes"))));
+
+function revealLinkedSection() {
+  const target = document.getElementById(location.hash.slice(1));
+  if (!target) return;
+  let closed = target.closest<HTMLDetailsElement>("details:not([open])");
+  if (!closed) return;
+  while (closed) {
+    closed.open = true;
+    closed = closed.parentElement?.closest<HTMLDetailsElement>("details:not([open])") ?? null;
+  }
+  target.scrollIntoView();
+}
+window.addEventListener("hashchange", revealLinkedSection);
+revealLinkedSection();
 
 refreshStatus();
 renderSandbox();
