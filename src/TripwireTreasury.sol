@@ -26,7 +26,13 @@ contract TripwireTreasury {
     uint256 public constant MAX_AUTH_LIFETIME = 7 days;
     /// @notice Stands for native QOR wherever a token address is expected.
     address public constant NATIVE = address(0);
+    /// @notice Most signers a threshold may require. Each ML-DSA-87 check costs about 312k gas
+    /// on Diana with its calldata, so 16 signers stay well inside one 30M-gas transaction; a
+    /// threshold that could not fit would lock the post-quantum path for good.
+    uint256 public constant MAX_THRESHOLD = 16;
 
+    bytes32 public constant CREATE_TYPEHASH =
+        keccak256("TripwireTreasuryCreate(uint256 chainId,address owner,bytes32 pqKeyHash)");
     bytes32 public constant ENROLL_TYPEHASH =
         keccak256("TripwireTreasuryEnroll(uint256 chainId,address treasury,bytes32 pqKeyHash)");
     bytes32 public constant SPEND_TYPEHASH = keccak256(
@@ -79,11 +85,13 @@ contract TripwireTreasury {
 
     ITripwire public immutable registry;
     uint256 public immutable period;
+    /// @notice True only for a sandbox treasury. See `level`.
+    bool public immutable rehearsal;
 
     address public owner;
     /// @notice Enrolled ML-DSA-87 public keys, by keccak256 hash.
     mapping(bytes32 pqKeyHash => bool) public isPqKey;
-    /// @notice How many keys are enrolled. Zero until `enroll` succeeds.
+    /// @notice How many keys are enrolled. Never zero.
     uint256 public keyCount;
     /// @notice How many different enrolled keys must sign a post-quantum action.
     uint256 public threshold;
@@ -118,9 +126,7 @@ contract TripwireTreasury {
 
     error NotOwner();
     error NotOwnerOrGuardian();
-    error NotArmed();
     error OwnerKeyFrozen();
-    error AlreadyArmed();
     error ZeroAddress();
     error ZeroAmount();
     error BadConfig();
@@ -145,35 +151,56 @@ contract TripwireTreasury {
         _entered = 0;
     }
 
-    /// @dev Not payable: a treasury holds nothing until a post-quantum key is bound to it.
-    constructor(ITripwire registry_, address owner_, uint128 capNormal_, uint128 capDrill_, uint256 period_) {
+    /// @notice The first post-quantum key is bound here, in the same transaction that creates
+    /// the treasury, so there is never a moment when the ordinary key alone decides who holds
+    /// post-quantum authority over anything sent to this address.
+    /// @param rehearsal_ True only for a sandbox: lets the drill rung tighten the caps.
+    /// @param possessionSig The key's ML-DSA-87 signature over createDigest(owner_, keccak256(pqPubkey)).
+    /// It is not bound to this address (which the signer may not know yet); replaying it can
+    /// only create another treasury with the same owner and the same key.
+    constructor(
+        ITripwire registry_,
+        address owner_,
+        uint128 capNormal_,
+        uint128 capDrill_,
+        uint256 period_,
+        bool rehearsal_,
+        bytes memory pqPubkey,
+        bytes memory possessionSig
+    ) payable {
         if (address(registry_) == address(0) || owner_ == address(0)) revert ZeroAddress();
         if (capDrill_ > capNormal_ || period_ == 0) revert BadConfig();
         registry = registry_;
         owner = owner_;
         period = period_;
+        rehearsal = rehearsal_;
         caps[NATIVE] = Cap(capNormal_, capDrill_);
         emit CapSet(NATIVE, capNormal_, capDrill_, 0);
+        bytes32 h = keccak256(pqPubkey);
+        _requirePq(pqPubkey, possessionSig, createDigest(owner_, h));
+        isPqKey[h] = true;
+        keyCount = 1;
+        threshold = 1;
+        emit PqKeyEnrolled(h);
+        if (msg.value != 0) emit Deposited(msg.sender, msg.value);
     }
 
-    /// @notice Native deposits are refused until a post-quantum key is enrolled.
-    /// @dev ERC-20 tokens cannot be refused by the recipient. Tokens sent before enrollment are
-    /// released by nothing until a key is enrolled, and by the ordinary key only once the
-    /// post-quantum key has set a cap for that token.
     receive() external payable {
-        if (keyCount == 0) revert NotArmed();
         emit Deposited(msg.sender, msg.value);
     }
 
     // ----------------------------------------------------------------- views
 
     /// @notice Current alarm level, read live from the registry; any failure reads as level 2.
+    /// @dev Level 1 is the drill rung, which anyone can trip for free. Outside a rehearsal it is
+    /// read as level 0, whatever registry this treasury points at, so it never cuts a cap.
     function level() public view returns (uint8) {
         (bool ok, bytes memory ret) =
             address(registry).staticcall{gas: REGISTRY_GAS}(abi.encodeCall(ITripwire.level, ()));
         if (!ok || ret.length != 32) return 2;
         uint256 l = uint256(bytes32(ret));
-        return l > 2 ? 2 : uint8(l);
+        if (l >= 2) return 2;
+        return l == 1 && rehearsal ? 1 : 0;
     }
 
     /// @notice What the ordinary key may spend of `token` per period at the current level.
@@ -190,6 +217,12 @@ contract TripwireTreasury {
         return cap > spent ? cap - spent : 0;
     }
 
+    /// @notice What the first key signs to prove possession when the treasury is created.
+    function createDigest(address owner_, bytes32 pqKeyHash_) public view returns (bytes32) {
+        return keccak256(abi.encode(CREATE_TYPEHASH, block.chainid, owner_, pqKeyHash_));
+    }
+
+    /// @notice What a key added later signs to prove possession.
     function enrollDigest(bytes32 pqKeyHash_) public view returns (bytes32) {
         return keccak256(abi.encode(ENROLL_TYPEHASH, block.chainid, address(this), pqKeyHash_));
     }
@@ -250,30 +283,12 @@ contract TripwireTreasury {
         return keccak256(abi.encode(SET_THRESHOLD_TYPEHASH, block.chainid, address(this), nonce_, deadline, threshold_));
     }
 
-    // ------------------------------------------------------------ enrollment
-
-    /// @notice Bind the ML-DSA-87 key, once. The owner submits it with a signature from that key
-    /// over enrollDigest, and may attach the first native deposit.
-    function enroll(bytes calldata pqPubkey, bytes calldata possessionSig) external payable {
-        if (msg.sender != owner) revert NotOwner();
-        if (keyCount != 0) revert AlreadyArmed();
-        if (level() >= 2) revert OwnerKeyFrozen();
-        bytes32 h = keccak256(pqPubkey);
-        _requirePq(pqPubkey, possessionSig, enrollDigest(h));
-        isPqKey[h] = true;
-        keyCount = 1;
-        threshold = 1;
-        emit PqKeyEnrolled(h);
-        if (msg.value != 0) emit Deposited(msg.sender, msg.value);
-    }
-
     // -------------------------------------------------------------- spending
 
     /// @notice Spend native QOR (token = address(0)) or an ERC-20 with the owner's ordinary key,
     /// inside that asset's current cap.
     function spend(address token, address to, uint256 amount) external nonReentrant {
         if (msg.sender != owner) revert NotOwner();
-        if (keyCount == 0) revert NotArmed();
         if (to == address(0)) revert ZeroAddress();
         if (amount == 0) revert ZeroAmount();
         if (frozen) revert OwnerKeyFrozen();
@@ -321,7 +336,10 @@ contract TripwireTreasury {
 
     /// @notice Stop the ordinary key at once, without waiting for any public proof: for a lost
     /// laptop, a phished key or a spend nobody recognises. The owner or the guardian can do it.
-    /// @dev Someone who stole the ordinary key can call this too. All it costs the treasury is
+    /// @dev Someone who stole the ordinary key can call this too, and so can a guardian gone
+    /// wrong, again after every unfreeze. Post-quantum actions work while frozen, so the remedy
+    /// is to replace the owner (setOwnerPQ) or the guardian (setGuardianPQ) first, then unfreeze.
+    /// Someone who stole the ordinary key can call this too. All it costs the treasury is
     /// one post-quantum signature to undo, and the thief has frozen themselves out.
     function freeze() external {
         if (msg.sender != owner && msg.sender != guardian) revert NotOwnerOrGuardian();
@@ -387,9 +405,10 @@ contract TripwireTreasury {
         emit PqKeyRemoved(pqKeyHash, n);
     }
 
-    /// @notice Set how many enrolled keys must sign: between 1 and the number enrolled.
+    /// @notice Set how many enrolled keys must sign: between 1 and the number enrolled, and at
+    /// most MAX_THRESHOLD.
     function setThresholdPQ(uint256 threshold_, PqAuth calldata auth) external {
-        if (threshold_ == 0 || threshold_ > keyCount) revert BadThreshold();
+        if (threshold_ == 0 || threshold_ > keyCount || threshold_ > MAX_THRESHOLD) revert BadThreshold();
         uint256 n = _usePq(auth, setThresholdDigest(threshold_, nonce, auth.deadline));
         threshold = threshold_;
         emit ThresholdChanged(threshold_, n);
@@ -404,7 +423,6 @@ contract TripwireTreasury {
     }
 
     function _usePq(PqAuth calldata auth, bytes32 digest) internal returns (uint256 usedNonce) {
-        if (keyCount == 0) revert NotArmed();
         if (block.timestamp > auth.deadline) revert Expired();
         if (auth.deadline - block.timestamp > MAX_AUTH_LIFETIME) revert DeadlineTooFar();
         uint256 count = auth.pubkeys.length;
@@ -422,7 +440,7 @@ contract TripwireTreasury {
         nonce = usedNonce + 1;
     }
 
-    function _requirePq(bytes calldata pqPubkey, bytes calldata pqSig, bytes32 digest) internal view {
+    function _requirePq(bytes memory pqPubkey, bytes memory pqSig, bytes32 digest) internal view {
         if (pqPubkey.length != MLDSA87_PUBKEY_LENGTH || pqSig.length != MLDSA87_SIGNATURE_LENGTH) {
             revert BadPqSignature();
         }

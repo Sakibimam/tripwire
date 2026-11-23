@@ -79,15 +79,27 @@ contract TripwireTreasuryTest is Base {
 
     function setUp() public override {
         super.setUp();
-        t = new TripwireTreasury(registry, owner, uint128(CAP_NORMAL), uint128(CAP_DRILL), PERIOD);
-        vm.deal(owner, 100 ether);
-        bytes memory possession = _sig(pqKey, t.enrollDigest(keccak256(pqKey)));
-        vm.prank(owner);
-        t.enroll{value: 100 ether}(pqKey, possession);
+        t = _create(owner, uint128(CAP_NORMAL), uint128(CAP_DRILL), true, pqKey);
+        vm.deal(address(t), 100 ether);
         token = new Token();
         token.mint(address(t), 1000e18);
         staking = new Staking(token);
         deadline = block.timestamp + 1 hours;
+    }
+
+    function _create(address owner_, uint128 capNormal, uint128 capDrill, bool rehearsal, bytes memory key)
+        internal
+        returns (TripwireTreasury)
+    {
+        bytes32 d = keccak256(
+            abi.encode(
+                keccak256("TripwireTreasuryCreate(uint256 chainId,address owner,bytes32 pqKeyHash)"),
+                block.chainid,
+                owner_,
+                keccak256(key)
+            )
+        );
+        return new TripwireTreasury(registry, owner_, capNormal, capDrill, PERIOD, rehearsal, key, _sig(key, d));
     }
 
     function _auth(bytes32 digest) internal view returns (TripwireTreasury.PqAuth memory) {
@@ -344,11 +356,43 @@ contract TripwireTreasuryTest is Base {
 
     // ------------------------------------------------- carried over from v1
 
-    function test_unenrolledTreasuryRefusesNativeDeposits() public {
-        TripwireTreasury fresh = new TripwireTreasury(registry, owner, 1 ether, 0, PERIOD);
-        vm.deal(address(this), 1 ether);
+    function test_treasuryIsBornWithItsPostQuantumKey() public {
+        TripwireTreasury fresh = _create(owner, 1 ether, 0, false, pqKey);
+        assertEq(fresh.keyCount(), 1);
+        assertEq(fresh.threshold(), 1);
+        assertTrue(fresh.isPqKey(keccak256(pqKey)));
         (bool ok,) = address(fresh).call{value: 1 ether}("");
-        assertFalse(ok);
+        assertTrue(ok);
+    }
+
+    function test_creationNeedsProofOfTheKey() public {
+        vm.expectRevert(TripwireTreasury.BadPqSignature.selector);
+        new TripwireTreasury(registry, owner, 1 ether, 0, PERIOD, false, pqKey, new bytes(4627));
+    }
+
+    function test_possessionProofIsBoundToTheOwner() public {
+        bytes32 d = t.createDigest(alice, keccak256(pqKey));
+        bytes memory sigForAlice = _sig(pqKey, d);
+        vm.expectRevert(TripwireTreasury.BadPqSignature.selector);
+        new TripwireTreasury(registry, owner, 1 ether, 0, PERIOD, false, pqKey, sigForAlice);
+    }
+
+    function test_thresholdAboveTheMaximumIsRefused() public {
+        uint256 tooMany = t.MAX_THRESHOLD() + 1;
+        TripwireTreasury.PqAuth memory a = _auth(t.setThresholdDigest(tooMany, t.nonce(), deadline));
+        vm.expectRevert(TripwireTreasury.BadThreshold.selector);
+        t.setThresholdPQ(tooMany, a);
+    }
+
+    function test_replaceOwnerWhileFrozenThenUnfreeze() public {
+        vm.prank(owner);
+        t.freeze();
+        t.setOwnerPQ(alice, _auth(t.setOwnerDigest(alice, t.nonce(), deadline)));
+        t.unfreezePQ(_auth(t.unfreezeDigest(t.nonce(), deadline)));
+        vm.prank(owner);
+        vm.expectRevert(TripwireTreasury.NotOwnerOrGuardian.selector);
+        t.freeze();
+        assertFalse(t.frozen());
     }
 
     function test_nativeCapAndPqSpendStillWork() public {
