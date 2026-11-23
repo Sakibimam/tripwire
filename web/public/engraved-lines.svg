@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 400" preserveAspectRatio="none" fill="none">
+  <defs>
+    <path id="wave" d="M-100 16C160 216 245 52 436 179S763 405 970 262s328-71 510-156"/>
+    <g id="courses"><use href="#wave"/><use href="#wave" y="5"/><use href="#wave" y="10"/><use href="#wave" y="15"/><use href="#wave" y="20"/><use href="#wave" y="25"/><use href="#wave" y="30"/><use href="#wave" y="35"/><use href="#wave" y="40"/><use href="#wave" y="45"/></g>
+  </defs>
+  <g stroke="#789083" stroke-width=".7" opacity=".23"><use href="#courses" y="53"/><use href="#courses" y="103"/><use href="#courses" y="153"/></g>
+</svg>
