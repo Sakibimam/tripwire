@@ -1,0 +1,311 @@
+// A treasury of the visitor's own: created through TripwireTreasuryFactory with a wallet, then
+// operated with the everyday key (the wallet) and an ML-DSA-87 key kept in a backup file.
+import { mldsa87 } from "@qorechain/pqc";
+import { createWalletClient, custom, decodeEventLog, encodeAbiParameters, encodeFunctionData, hexToBytes, isAddress, keccak256, parseAbi, stringToBytes, toHex, type EIP1193Provider, type Hex } from "viem";
+import deployed from "../../deployments/treasury-factory.json";
+import { addr, addrUrl, diana, nativeHash, pub, qor, reason as chainReason, txUrl } from "./chain";
+import { h, link, sectionHeading, type Child } from "./dom";
+import { amount, configuration } from "./vault-model";
+
+const factory = deployed.TripwireTreasuryFactory.address as Hex;
+// The treasury reuses some of the vault's error names with a different meaning.
+const treasuryReasons: Record<string, string> = {
+  OwnerKeyFrozen: "the everyday key is frozen or stopped; only the post-quantum key can pay now",
+  NotOwner: "only the treasury's owner account can do this"
+};
+function reason(e: unknown): string {
+  const r = chainReason(e), name = r.split(":")[0];
+  return treasuryReasons[name] ? `${name}: ${treasuryReasons[name]}` : r;
+}
+const NATIVE: Hex = "0x0000000000000000000000000000000000000000";
+const auth = "(uint256 deadline, bytes[] pubkeys, bytes[] sigs) auth";
+const abi = parseAbi([
+  "function createTreasury(address registry, uint128 capNormal, uint128 capDrill, uint256 period, bool rehearsal, bytes pqPubkey, bytes possessionSig) payable returns (address treasury)",
+  "event TreasuryCreated(address indexed owner, address indexed treasury, address indexed registry, bool rehearsal)",
+  "function canonicalRegistry() view returns (address)",
+  "function owner() view returns (address)",
+  "function registry() view returns (address)",
+  "function rehearsal() view returns (bool)",
+  "function isPqKey(bytes32) view returns (bool)",
+  "function level() view returns (uint8)",
+  "function currentCap(address token) view returns (uint256)",
+  "function remainingAllowance(address token) view returns (uint256)",
+  "function keyCount() view returns (uint256)",
+  "function threshold() view returns (uint256)",
+  "function nonce() view returns (uint256)",
+  "function frozen() view returns (bool)",
+  "function guardian() view returns (address)",
+  "function spend(address token, address to, uint256 amount)",
+  `function spendPQ(address token, address to, uint256 amount, ${auth})`,
+  `function setCapPQ(address token, uint128 capNormal, uint128 capDrill, ${auth})`,
+  `function setGuardianPQ(address newGuardian, ${auth})`,
+  `function unfreezePQ(${auth})`,
+  "function freeze()",
+  "error NotOwner()", "error NotOwnerOrGuardian()", "error OwnerKeyFrozen()", "error ZeroAddress()", "error ZeroAmount()", "error BadConfig()",
+  "error Expired()", "error DeadlineTooFar()", "error WrongPqKey()", "error TooFewSignatures()", "error KeysNotAscending()",
+  "error WrongRegistry()", "error BadPqSignature()", "error OverCap(uint256 requested, uint256 remaining)", "error TransferFailed()",
+]);
+const read = <T>(to: Hex, functionName: string, args: unknown[] = []) =>
+  pub.readContract({ address: to, abi, functionName, args } as never) as Promise<T>;
+
+const th = (s: string) => keccak256(stringToBytes(s));
+const u = { type: "uint256" } as const, a = { type: "address" } as const, b = { type: "bytes32" } as const;
+/** The digests TripwireTreasury checks, computed here so nothing is signed on an RPC's word. */
+export const treasuryDigests = {
+  create: (registry: Hex, owner: Hex, capNormal: bigint, capDrill: bigint, period: bigint, isRehearsal: boolean, keyHash: Hex) =>
+    keccak256(encodeAbiParameters([b, u, a, a, u, u, u, { type: "bool" }, b], [
+      th("TripwireTreasuryCreate(uint256 chainId,address registry,address owner,uint256 capNormal,uint256 capDrill,uint256 period,bool rehearsal,bytes32 pqKeyHash)"),
+      BigInt(diana.id), registry, owner, capNormal, capDrill, period, isRehearsal, keyHash])),
+  spend: (t: Hex, nonce: bigint, deadline: bigint, token: Hex, to: Hex, value: bigint) =>
+    keccak256(encodeAbiParameters([b, u, a, u, u, a, a, u], [
+      th("TripwireTreasurySpend(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address token,address to,uint256 amount)"),
+      BigInt(diana.id), t, nonce, deadline, token, to, value])),
+  setCap: (t: Hex, nonce: bigint, deadline: bigint, token: Hex, capNormal: bigint, capDrill: bigint) =>
+    keccak256(encodeAbiParameters([b, u, a, u, u, a, u, u], [
+      th("TripwireTreasurySetCap(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address token,uint256 capNormal,uint256 capDrill)"),
+      BigInt(diana.id), t, nonce, deadline, token, capNormal, capDrill])),
+  setGuardian: (t: Hex, nonce: bigint, deadline: bigint, guardian: Hex) =>
+    keccak256(encodeAbiParameters([b, u, a, u, u, a], [
+      th("TripwireTreasurySetGuardian(uint256 chainId,address treasury,uint256 nonce,uint256 deadline,address newGuardian)"),
+      BigInt(diana.id), t, nonce, deadline, guardian])),
+  unfreeze: (t: Hex, nonce: bigint, deadline: bigint) =>
+    keccak256(encodeAbiParameters([b, u, a, u, u], [
+      th("TripwireTreasuryUnfreeze(uint256 chainId,address treasury,uint256 nonce,uint256 deadline)"), BigInt(diana.id), t, nonce, deadline])),
+};
+
+type Record_ = {
+  kind: "tripwire-treasury"; chainId: number; owner: Hex; registry: Hex; factory: Hex; treasury?: Hex;
+  pqSeed?: Hex; pqKeyHash: Hex; capNormal: string; period: string; initialDeposit: string;
+};
+function parse(value: unknown, owner: Hex): Record_ {
+  const r = value as Record_;
+  if (!r || typeof r !== "object" || r.kind !== "tripwire-treasury") throw new Error("That is not a Tripwire treasury backup.");
+  if (r.chainId !== diana.id || typeof r.registry !== "string" || r.registry.toLowerCase() !== addr.registry.toLowerCase()) throw new Error("Backup must use Diana's canonical registry.");
+  if (typeof r.owner !== "string" || !isAddress(r.owner) || r.owner.toLowerCase() !== owner.toLowerCase()) throw new Error("Backup owner does not match the connected account.");
+  if (r.treasury !== undefined && !isAddress(r.treasury)) throw new Error("Invalid treasury address.");
+  if (!/^0x[0-9a-fA-F]{64}$/.test(r.pqKeyHash)) throw new Error("Invalid post-quantum key hash.");
+  if (r.pqSeed !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(r.pqSeed)) throw new Error("Backup needs a 32-byte ML-DSA-87 seed.");
+  configuration(r.capNormal, String(Number(r.period) / 86400), r.initialDeposit);
+  return { kind: r.kind, chainId: r.chainId, owner: r.owner, registry: r.registry, factory: r.factory, treasury: r.treasury,
+    pqSeed: r.pqSeed, pqKeyHash: r.pqKeyHash, capNormal: r.capNormal, period: r.period, initialDeposit: r.initialDeposit };
+}
+
+export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193Provider }, connect: (out: HTMLElement) => Promise<void>) {
+  let rec: Record_ | undefined, downloaded = false, running = false;
+  const out = h("div", { class: "log", role: "status", "aria-live": "polite" });
+  const walletOut = h("div", { role: "status", "aria-live": "polite" });
+  const dashboard = h("div");
+  const input = (id: string, value: string, attrs: Record<string, unknown> = {}) => h("input", { id, value, ...attrs });
+  const field = (label: string, el: HTMLInputElement) => h("div", {}, h("label", { for: el.id }, label), el);
+  const cap = input("treasury-cap", "1", { inputmode: "decimal" }), days = input("treasury-days", "1", { inputmode: "decimal" }), deposit = input("treasury-deposit", "1", { inputmode: "decimal" });
+  const saved = h("input", { type: "checkbox", id: "treasury-saved", style: "width:auto;display:inline-block;margin-right:0.5em;vertical-align:middle" });
+  const problem = h("div", { class: "result no", role: "status" });
+  const connectBtn = h("button", { class: "ghost" }, "Connect wallet");
+  const download = h("button", {}, "Download key backup");
+  const create = h("button", { disabled: true }, "Create testnet treasury");
+  const settings = [cap, days, deposit];
+
+  const say = (text: string, ok = false, ...more: Child[]) => out.replaceChildren(h("div", { class: `result ${ok ? "ok" : "no"}` }, text, ...more));
+  const owner = () => { const x = getWallet().account; if (!x) throw new Error("Connect a wallet first."); return x; };
+  const storageKey = () => `tripwire.treasury.${owner().toLowerCase()}`;
+  const remember = () => {
+    try { if (rec) localStorage.setItem(storageKey(), JSON.stringify({ ...rec, pqSeed: undefined })); }
+    catch { /* the backup file is the record that matters */ }
+  };
+  const keypair = () => {
+    if (!rec?.pqSeed) throw new Error("Load your backup file first: the post-quantum key is not kept in this browser.");
+    return mldsa87.keygen(hexToBytes(rec.pqSeed));
+  };
+  function validate() {
+    try { configuration(cap.value, days.value, deposit.value); problem.textContent = ""; }
+    catch (e) { problem.textContent = reason(e); }
+    const mine = !!rec && rec.owner.toLowerCase() === getWallet().account?.toLowerCase();
+    download.disabled = running || !getWallet().account;
+    create.disabled = running || !!problem.textContent || !mine || !!rec?.treasury || !downloaded || !saved.checked;
+  }
+  const guard = (f: () => Promise<void>) => async () => {
+    if (running) return;
+    running = true; validate();
+    try { await f(); } catch (e) { say(reason(e)); }
+    finally { running = false; validate(); }
+  };
+  function saveFile() {
+    if (!rec?.pqSeed) throw new Error("Load your backup file first.");
+    const url = URL.createObjectURL(new Blob([JSON.stringify(rec, null, 2)], { type: "application/json" }));
+    h("a", { href: url, download: `tripwire-treasury-${rec.treasury ?? rec.owner}.json` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  /** Simulate first so a refusal costs nothing, then send from the wallet and wait for the receipt. */
+  async function act(label: string, to: Hex, data: Hex, value?: bigint, gas = 1_500_000n) {
+    const account = owner(), provider = getWallet().provider;
+    if (!provider) throw new Error("Connect a wallet first.");
+    await pub.call({ account, to, data, value });
+    const wallet = createWalletClient({ account, chain: diana, transport: custom(provider) });
+    const hash = await wallet.sendTransaction({ to, data, value, gas });
+    say(`${label}: sent, waiting for the receipt.`, true);
+    const receipt = await pub.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") throw new Error(`${label}: refused on chain.`);
+    const native = await nativeHash(hash);
+    say(`${label}: accepted on chain. `, true, native ? link(txUrl(native), "Open receipt (select Testnet)") : h("code", {}, hash));
+    return receipt;
+  }
+  /** One ML-DSA-87 signature from the backup's key, valid for an hour, over the action's digest. */
+  async function signed(t: Hex, digest: (nonce: bigint, deadline: bigint) => Hex) {
+    const kp = keypair();
+    const [nonce, block] = await Promise.all([read<bigint>(t, "nonce"), pub.getBlock()]);
+    const deadline = block.timestamp + 3600n;
+    return { deadline, pubkeys: [toHex(kp.publicKey)], sigs: [toHex(mldsa87.sign(kp.secretKey, hexToBytes(digest(nonce, deadline))))] };
+  }
+
+  connectBtn.onclick = guard(async () => { await connect(walletOut); });
+  download.onclick = guard(async () => {
+    const account = owner();
+    if (!rec || !rec.pqSeed || rec.owner.toLowerCase() !== account.toLowerCase()) {
+      if (rec?.treasury && rec.owner.toLowerCase() === account.toLowerCase()) throw new Error("Load your backup file to download it again.");
+      const config = configuration(cap.value, days.value, deposit.value);
+      const seed = toHex(crypto.getRandomValues(new Uint8Array(32)));
+      rec = { kind: "tripwire-treasury", chainId: diana.id, owner: account, registry: addr.registry, factory,
+        pqSeed: seed, pqKeyHash: keccak256(mldsa87.keygen(hexToBytes(seed)).publicKey),
+        capNormal: cap.value, period: String(config.period), initialDeposit: deposit.value };
+    } else if (!rec.treasury) {
+      const config = configuration(cap.value, days.value, deposit.value);
+      Object.assign(rec, { capNormal: cap.value, period: String(config.period), initialDeposit: deposit.value });
+    }
+    saveFile(); downloaded = true;
+    say(rec.treasury ? "Backup downloaded." : "Backup downloaded. Confirm you saved it, then create the treasury.", true);
+  });
+  saved.onchange = validate;
+  for (const el of settings) el.oninput = () => { if (!rec?.treasury) { downloaded = false; saved.checked = false; } validate(); };
+  create.onclick = guard(async () => {
+    const r = rec, kp = keypair();
+    if (!r || r.treasury || !downloaded || !saved.checked) throw new Error("Download the key backup and confirm you saved it first.");
+    // The factory accepts a production treasury only on its own fixed registry; check it is ours.
+    if ((await read<Hex>(factory, "canonicalRegistry")).toLowerCase() !== addr.registry.toLowerCase()) throw new Error("The factory does not use Diana's canonical registry.");
+    const limit = amount(r.capNormal), period = BigInt(r.period);
+    const sig = mldsa87.sign(kp.secretKey, hexToBytes(treasuryDigests.create(r.registry, r.owner, limit, limit, period, false, r.pqKeyHash)));
+    const receipt = await act("Create treasury", factory, encodeFunctionData({ abi, functionName: "createTreasury",
+      args: [r.registry, limit, limit, period, false, toHex(kp.publicKey), toHex(sig)] }), amount(r.initialDeposit, true), 5_000_000n);
+    for (const log of receipt.logs) {
+      if (log.address.toLowerCase() !== factory.toLowerCase()) continue;
+      try {
+        const ev = decodeEventLog({ abi, data: log.data, topics: log.topics });
+        if (ev.eventName === "TreasuryCreated" && ev.args.owner.toLowerCase() === r.owner.toLowerCase()) r.treasury = ev.args.treasury;
+      } catch { /* another event */ }
+    }
+    if (!r.treasury) throw new Error("The transaction succeeded but no TreasuryCreated event was found. Keep your backup and the receipt.");
+    remember(); saveFile();
+    settings.forEach((el) => el.disabled = true);
+    await render();
+    out.append(h("div", { class: "result info" }, "A second backup file with the treasury's address was downloaded. Keep that one; it is the file this page loads later."));
+  });
+
+  async function check(r: Record_) {
+    if (!r.treasury) return;
+    const [actual, registry, isRehearsal, enrolled] = await Promise.all([read<Hex>(r.treasury, "owner"), read<Hex>(r.treasury, "registry"),
+      read<boolean>(r.treasury, "rehearsal"), read<boolean>(r.treasury, "isPqKey", [r.pqKeyHash])]);
+    if (actual.toLowerCase() !== owner().toLowerCase()) throw new Error("The connected account is not this treasury's owner.");
+    if (registry.toLowerCase() !== addr.registry.toLowerCase() || isRehearsal) throw new Error("That treasury does not use the canonical registry.");
+    if (!enrolled) throw new Error("The backup's post-quantum key is not enrolled in that treasury.");
+    if (r.pqSeed && keccak256(mldsa87.keygen(hexToBytes(r.pqSeed)).publicKey).toLowerCase() !== r.pqKeyHash.toLowerCase()) throw new Error("The backup's seed does not match its key hash.");
+  }
+  const stat = (k: string, v: string, n = "") => h("div", { class: "card stat" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), h("div", { class: "n" }, n));
+  async function render() {
+    dashboard.replaceChildren();
+    const r = rec;
+    if (!r?.treasury) return;
+    const t = r.treasury;
+    const [bal, limit, left, keys, needed, frozen, guardian, level] = await Promise.all([pub.getBalance({ address: t }), read<bigint>(t, "currentCap", [NATIVE]),
+      read<bigint>(t, "remainingAllowance", [NATIVE]), read<bigint>(t, "keyCount"), read<bigint>(t, "threshold"), read<boolean>(t, "frozen"), read<Hex>(t, "guardian"), read<number>(t, "level")]);
+    const to = input("treasury-to", "", { placeholder: "0x…", spellcheck: "false" }), value = input("treasury-amount", "0.1", { inputmode: "decimal" });
+    const newCap = input("treasury-newcap", r.capNormal, { inputmode: "decimal" }), who = input("treasury-guardian", "", { placeholder: "0x… (empty removes the guardian)", spellcheck: "false" });
+    const top = input("treasury-topup", "1", { inputmode: "decimal" });
+    const recipient = () => { if (!isAddress(to.value.trim())) throw new Error("Enter the address to pay."); return to.value.trim() as Hex; };
+    const button = (label: string, fn: () => Promise<void>, ghost = false) =>
+      h("button", { class: ghost ? "ghost" : false, onclick: guard(async () => { await fn(); await render(); }) }, label);
+    const pq = !!r.pqSeed;
+    dashboard.replaceChildren(
+      h("h3", {}, "Your treasury"), h("p", { class: "note" }, link(addrUrl(t), t)),
+      h("div", { class: "grid" },
+        stat("QOR held", qor(bal)),
+        stat("Everyday limit", qor(limit), `${qor(left)} left this period`),
+        stat("Post-quantum approval", `${needed} of ${keys}`, pq ? "key loaded from your backup" : "load your backup to sign"),
+        stat("Everyday key", frozen ? "Frozen" : level >= 2 ? "Stopped" : "Active", frozen ? "lifted only by the post-quantum key" : `alarm level ${level}`),
+        stat("Guardian", BigInt(guardian) ? `${guardian.slice(0, 8)}…${guardian.slice(-6)}` : "None", BigInt(guardian) ? "can freeze, cannot spend" : "no account named to freeze")),
+      h("div", { class: "grid treasury-actions" },
+        h("div", { class: "card" }, h("h3", {}, "Pay"), field("To", to), field("Amount (QOR)", value),
+          h("div", { class: "row" },
+            button("Pay with the everyday key", async () => {
+              await act("Everyday-key payment", t, encodeFunctionData({ abi, functionName: "spend", args: [NATIVE, recipient(), amount(value.value)] }));
+            }),
+            button("Pay with the post-quantum key", async () => {
+              const dest = recipient(), wei = amount(value.value);
+              const proof = await signed(t, (n, d) => treasuryDigests.spend(t, n, d, NATIVE, dest, wei));
+              await act("Post-quantum payment", t, encodeFunctionData({ abi, functionName: "spendPQ", args: [NATIVE, dest, wei, proof] }));
+            }, true)),
+          h("p", { class: "note" }, "The everyday key is refused above what is left of its limit, and while frozen. The post-quantum key has no limit.")),
+        h("div", { class: "card" }, h("h3", {}, "Freeze"),
+          h("p", {}, frozen ? "The everyday key is frozen. Only the post-quantum key lifts it." : "Stop the everyday key at once, for example if you think it was stolen."),
+          frozen
+            ? button("Unfreeze with the post-quantum key", async () => {
+              await act("Unfreeze", t, encodeFunctionData({ abi, functionName: "unfreezePQ", args: [await signed(t, (n, d) => treasuryDigests.unfreeze(t, n, d))] }));
+            })
+            : button("Freeze the everyday key", async () => { await act("Freeze", t, encodeFunctionData({ abi, functionName: "freeze" })); }),
+          field("Guardian address", who),
+          button("Set guardian with the post-quantum key", async () => {
+            const g = who.value.trim() === "" ? NATIVE : who.value.trim() as Hex;
+            if (!isAddress(g)) throw new Error("Enter a guardian address, or leave it empty to remove the guardian.");
+            const proof = await signed(t, (n, d) => treasuryDigests.setGuardian(t, n, d, g));
+            await act("Set guardian", t, encodeFunctionData({ abi, functionName: "setGuardianPQ", args: [g, proof] }));
+          }, true)),
+        h("div", { class: "card" }, h("h3", {}, "Limit and deposit"), field("New everyday limit per period (QOR)", newCap),
+          button("Change the limit with the post-quantum key", async () => {
+            const wei = amount(newCap.value);
+            const proof = await signed(t, (n, d) => treasuryDigests.setCap(t, n, d, NATIVE, wei, wei));
+            await act("Change limit", t, encodeFunctionData({ abi, functionName: "setCapPQ", args: [NATIVE, wei, wei, proof] }));
+          }, true),
+          field("Deposit (QOR)", top),
+          button("Deposit", async () => { await act("Deposit", t, "0x", amount(top.value), 100_000n); }, true))),
+      h("p", { class: "note" }, "This page handles QOR. Token limits, calls to other contracts, more keys and owner changes exist in the contract and are shown in the receipts below; use the scripts in the repository for those."),
+      button("Refresh", async () => {}, true));
+  }
+
+  const load = h("input", { type: "file", id: "treasury-backup", accept: ".json,application/json" });
+  load.onchange = guard(async () => {
+    const file = load.files?.[0];
+    if (!file) return;
+    if (file.size > 16384) throw new Error("Backup file is too large.");
+    let json: unknown;
+    try { json = JSON.parse(await file.text()); } catch { throw new Error("That file is not JSON."); }
+    const candidate = parse(json, owner());
+    if (!candidate.pqSeed) throw new Error("Backup needs a 32-byte ML-DSA-87 seed.");
+    if (!candidate.treasury) throw new Error("Use the backup downloaded after creation, which has the treasury's address.");
+    await check(candidate);
+    rec = candidate; remember();
+    settings.forEach((el) => el.disabled = true);
+    await render(); say("Backup verified against the treasury on Diana.", true);
+  });
+
+  const element = h("section", { id: "own-treasury", class: "vault-section treasury-section" },
+    sectionHeading("Create a treasury of your own", "A wallet on the Diana testnet creates it through the factory. The post-quantum key is made in this page and saved to a file you keep."),
+    h("div", { class: "result no" }, h("b", {}, "Diana testnet only. Test QOR and unaudited contracts. "), "Do not use with real funds. The factory creates this treasury on the canonical registry, the only one it accepts outside a rehearsal."),
+    h("div", { class: "tools-wallet" }, connectBtn, walletOut),
+    h("div", { class: "card" },
+      h("div", { class: "row" }, field("Everyday limit per period (QOR)", cap), field("Period (days)", days), field("First deposit (QOR, 0 is fine)", deposit)), problem,
+      h("p", { class: "note" }, "The backup file holds the post-quantum key. Anyone with it can move everything, and without it nothing above the limit can ever move. It stays in this page's memory only and is never stored in the browser. Your account needs a registered post-quantum key and an open EVM window on QoreChain before it can send any EVM transaction."),
+      download, h("label", { for: saved.id }, saved, "I saved the file and understand that losing it locks the treasury above its limit"), create),
+    dashboard, out,
+    h("div", { class: "card" }, h("h3", {}, "Open a treasury from its backup file"),
+      h("p", {}, "Connect the owner's wallet, then choose the backup downloaded after creation."), field("Backup file", load)));
+  validate();
+  return { element, refresh: async () => {
+    rec = undefined; downloaded = false; saved.checked = false; dashboard.replaceChildren();
+    settings.forEach((el) => el.disabled = false);
+    const account = getWallet().account;
+    if (account) connectBtn.textContent = `${account.slice(0, 6)}…${account.slice(-4)}`;
+    try {
+      const stored = account && localStorage.getItem(storageKey());
+      if (stored) { const candidate = parse(JSON.parse(stored), owner()); await check(candidate); rec = candidate; settings.forEach((el) => el.disabled = !!candidate.treasury); await render(); }
+    } catch (e) { say(reason(e)); }
+    validate();
+  } };
+}

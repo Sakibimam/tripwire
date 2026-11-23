@@ -12,6 +12,7 @@ import { docsEntry, docsHome, introduction, keyRules, pageIndex, readiness } fro
 import { spendingExample } from "./spending-example";
 import { payments } from "./payment-records";
 import { treasuryShelf } from "./treasury";
+import { ownTreasury } from "./treasury-own";
 
 const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
 const read = <T>(address: Hex, functionName: string, args: unknown[] = []) =>
@@ -195,6 +196,7 @@ const sandboxWalletStatus = liveBox();
 const walletBtn = h("button", { class: "ghost", onclick: () => requestConnection(walletStatus) }, "Connect wallet");
 const sandboxWalletBtn = h("button", { onclick: () => requestConnection(sandboxWalletStatus) }, "Connect wallet");
 const sandboxBox = h("div");
+const myTreasury = ownTreasury(() => ({ account, provider }), requestConnection);
 
 async function requestConnection(out: HTMLElement) {
   if (walletBtn.getAttribute("aria-disabled") === "true") return;
@@ -217,6 +219,7 @@ async function connect(out: HTMLElement) {
   }
   account = a;
   await ownVault.refresh();
+  await myTreasury.refresh();
   walletBtn.textContent = short(a);
   setResult(out, result("ok", "Wallet connected on Diana testnet."));
   // A saved sandbox counts only for this account and the factory this page talks to.
@@ -411,7 +414,7 @@ document.getElementById("app")!.append(
   h("header", { class: "top" },
     h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
     h("nav", { class: "top-links", "aria-label": "Site navigation" },
-      h("a", { href: "#two-receipts" }, "Receipts"), h("a", { href: docsHome }, "Docs")),
+      h("a", { href: "#two-receipts" }, "Receipts"), h("a", { href: "#treasury" }, "Treasury"), h("a", { href: docsHome }, "Docs")),
     h("span", { class: "network-id" }, "Diana testnet")),
   h("main", { id: "main" },
     introduction(), h("div", { class: "page-content" },
@@ -420,7 +423,7 @@ document.getElementById("app")!.append(
     docsEntry(),
     h("div", { class: "library" },
       h("details", { class: "shelf" }, h("summary", {}, "What Tripwire can and can’t protect"), readiness(REPO)),
-      treasuryShelf(docsHome),
+      treasuryShelf(docsHome, myTreasury.element),
       tools))),
   h("footer", {},
     h("p", {}, "Tripwire · QoreChain Diana testnet"),

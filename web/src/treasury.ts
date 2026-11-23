@@ -1,9 +1,10 @@
 // The treasury contract (TripwireTreasury): its live state on Diana and its recorded receipts.
-// Read-only: nothing here sends a transaction.
+// Read-only: nothing here sends a transaction (treasury-own.ts does that).
 import { formatUnits, parseAbi, type Hex } from "viem";
 import treasury from "../../deployments/treasury.json";
 import production from "../../deployments/treasury-proof.json";
 import rehearsal from "../../deployments/treasury-rehearsal.json";
+import factoryRecord from "../../deployments/treasury-factory.json";
 import { addrUrl, pub, qor, reason, txUrl } from "./chain";
 import { h, link, sectionHeading } from "./dom";
 
@@ -62,7 +63,7 @@ function table(label: string, steps: Step[]) {
 const rule = (title: string, text: string) => h("div", { class: "card" }, h("h3", {}, title), h("p", {}, text));
 
 /** A shelf for the page's library: what the treasury adds, its live state, its receipts. */
-export function treasuryShelf(docs: string) {
+export function treasuryShelf(docs: string, own: HTMLElement) {
   const a = production.steps as Step[], b = rehearsal.steps as Step[];
   const shelf = h("details", { class: "shelf", id: "treasury" },
     h("summary", {}, "The treasury: tokens, shared approval and a freeze"),
@@ -80,12 +81,18 @@ export function treasuryShelf(docs: string) {
         rule("Freeze now, ask later", "The owner or a named guardian can stop the everyday key at once. Only the post-quantum keys can lift it, and they keep working while it is frozen."),
         rule("A watcher", "A script reads the treasury's events, posts alerts to a webhook, and can freeze as the guardian when a payment goes to an address it does not expect."),
         rule("What it does not do", "If every post-quantum key is lost there is no way back. The period cannot change after creation. It is unaudited and on a testnet."))),
+    own,
     h("section", { class: "proof-section" },
       h("h3", {}, `The treasury on the canonical registry · ${a.length} receipts`), table("the treasury", a),
       h("h3", { style: "margin-top:22px" }, `A guardian freeze and the alarm levels, in a rehearsal · ${b.length} receipts`),
-      h("p", { class: "sub" }, "The alarm levels cannot be shown on the treasury above: its registry moves only on a public break of secp256k1. These receipts use a rehearsal registry and treasury made by the factory ",
+      h("p", { class: "sub" }, "The alarm levels cannot be shown on the treasury above: its registry moves only on a public break of secp256k1. These receipts use a rehearsal registry and treasury made by the first factory ",
         link(addrUrl(rehearsal.TripwireTreasuryFactory.address), short(rehearsal.TripwireTreasuryFactory.address)), ", where the script holds the alarm key."),
       table("the rehearsal", b),
+      h("h3", { style: "margin-top:22px" }, `What the current factory accepts and refuses · ${factoryRecord.steps.length} receipts`),
+      h("p", { class: "sub" }, "The rehearsal above used a first factory with no check on the registry. The current factory ",
+        link(addrUrl(factoryRecord.TripwireTreasuryFactory.address), short(factoryRecord.TripwireTreasuryFactory.address)),
+        " creates a production treasury only on the canonical registry, and a rehearsal only on a registry it made itself."),
+      table("the factory", factoryRecord.steps as Step[]),
       h("p", { class: "note" }, h("a", { href: `${docs}treasury.html` }, "Read how the treasury works in the docs"))));
   shelf.addEventListener("toggle", () => { if (shelf.open && !loaded) { loaded = true; void refresh(); } });
   return shelf;

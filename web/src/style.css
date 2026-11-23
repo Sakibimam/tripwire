@@ -267,3 +267,9 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
 .treasury-section .grid { grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--border); border-radius: 4px; }
 .treasury-section .stat .v { font-size: 20px; }
 @media (max-width: 900px) { .treasury-section .grid { grid-template-columns: 1fr 1fr; } }
+.treasury-section .treasury-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 16px; }
+.treasury-section .treasury-actions button, #own-treasury > .card button { margin-top: 10px; }
+@media (max-width: 900px) { .treasury-section .treasury-actions { grid-template-columns: 1fr; } }
+@media (max-width: 400px) { .top-links { gap: 10px; } .top-links a { font-size: 13px; } .top .brand { font-size: 17px; gap: 6px; } .top .brand img { width: 24px; height: 24px; } }
+
+#own-treasury .result:empty { display: none; }

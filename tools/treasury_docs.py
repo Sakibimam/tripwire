@@ -14,6 +14,7 @@ DOCS = ROOT / "web/public/docs"
 dep = json.loads((ROOT / "deployments/treasury.json").read_text())
 prod = json.loads((ROOT / "deployments/treasury-proof.json").read_text())
 reh = json.loads((ROOT / "deployments/treasury-rehearsal.json").read_text())
+fac = json.loads((ROOT / "deployments/treasury-factory.json").read_text())
 EXPLORER = dep["explorer"]
 e = html.escape
 
@@ -154,8 +155,8 @@ PAGES = [
                  ["<code>createDigest</code>, <code>spendDigest</code>, <code>executeDigest</code>, <code>setCapDigest</code>, <code>unfreezeDigest</code>, <code>setGuardianDigest</code>, <code>setOwnerDigest</code>, <code>cancelDigest</code>, <code>addKeyDigest</code>, <code>removeKeyDigest</code>, <code>setThresholdDigest</code>, <code>enrollDigest</code>", "What the post-quantum keys sign for each action."],
              ])),
              ("events", "Events", "<pre><code>event Deposited(address indexed from, uint256 amount);\nevent PqKeyEnrolled(bytes32 indexed pqKeyHash);\nevent PqKeyAdded(bytes32 indexed pqKeyHash, uint256 nonce);\nevent PqKeyRemoved(bytes32 indexed pqKeyHash, uint256 nonce);\nevent ThresholdChanged(uint256 threshold, uint256 nonce);\nevent OwnerChanged(address indexed oldOwner, address indexed newOwner, uint256 nonce);\nevent AuthorisationCancelled(uint256 nonce);\nevent Frozen(address indexed by);\nevent Unfrozen(uint256 nonce);\nevent GuardianChanged(address indexed oldGuardian, address indexed newGuardian, uint256 nonce);\nevent CapSet(address indexed token, uint256 capNormal, uint256 capDrill, uint256 nonce);\nevent Spent(address indexed token, address indexed to, uint256 amount, uint8 level, bool postQuantum, uint256 nonce);\nevent Executed(address indexed target, uint256 value, bytes32 dataHash, uint256 nonce);</code></pre>"),
-             ("factory", "TripwireTreasuryFactory", "<p>Source: <code>src/TripwireTreasuryFactory.sol</code>. The factory holds nothing and has no authority over what it creates. The original TripwireFactory is unchanged and still creates vaults only.</p>"
-              + api("createTreasury", "function createTreasury(ITripwire registry, uint128 capNormal, uint128 capDrill, uint256 period, bool rehearsal, bytes pqPubkey, bytes possessionSig) external payable returns (TripwireTreasury treasury)", "Anyone", "Creates a treasury owned by the caller and forwards any value as its first deposit. The treasury checks the key's signature over every setting, so the factory cannot create one the key did not sign for. Emits TreasuryCreated.", "Propagates the treasury constructor's errors, including BadPqSignature.")
+             ("factory", "TripwireTreasuryFactory", "<p>Source: <code>src/TripwireTreasuryFactory.sol</code>. The factory holds nothing and has no authority over what it creates. It is deployed with one canonical registry address, readable as <code>canonicalRegistry</code>. A production treasury is accepted only on exactly that address, and a rehearsal only on a registry made by <code>createRehearsalRegistry</code> (<code>isRehearsalRegistry</code>). What a registry says about itself is not consulted, so a registry that claims to be canonical is refused. The original TripwireFactory is unchanged and still creates vaults only.</p>"
+              + api("createTreasury", "function createTreasury(ITripwire registry, uint128 capNormal, uint128 capDrill, uint256 period, bool rehearsal, bytes pqPubkey, bytes possessionSig) external payable returns (TripwireTreasury treasury)", "Anyone", "Creates a treasury owned by the caller and forwards any value as its first deposit. The treasury checks the key's signature over every setting, so the factory cannot create one the key did not sign for. Emits TreasuryCreated.", "WrongRegistry when the registry is not the one allowed for that kind of treasury. Propagates the treasury constructor's errors, including BadPqSignature.")
               + api("createRehearsalRegistry", "function createRehearsalRegistry(address rehearsalCanary) external returns (CanaryRegistry registry)", "Anyone", "Creates a registry with a drill rung whose level-2 key the caller chooses, for rehearsing the alarm levels. Emits RehearsalRegistryCreated.", "Propagates ZeroCanary from the registry.")),
          ]),
     dict(key="p", url="treasury-proof.html", group="Evidence & safety", title="Treasury proof ledger",
@@ -168,7 +169,8 @@ PAGES = [
                   ["Registry it follows", addr(dep["registry"])],
                   ["Test token", addr(dep["TestToken"]["address"])],
                   ["Test staking contract", addr(dep["TestStaking"]["address"])],
-                  ["TripwireTreasuryFactory", addr(reh["TripwireTreasuryFactory"]["address"])],
+                  ["TripwireTreasuryFactory (current)", addr(fac["TripwireTreasuryFactory"]["address"])],
+                  ["First factory, no registry check (used by the rehearsal below)", addr(reh["TripwireTreasuryFactory"]["address"])],
                   ["Rehearsal registry (has a drill rung)", addr(reh["registry"])],
                   ["Rehearsal treasury", addr(reh["treasury"])],
                   ["Production treasury on the rehearsal registry", addr(reh["productionTreasury"])],
@@ -176,6 +178,7 @@ PAGES = [
               ])),
              ("production", "The treasury on the canonical registry", f'<p>{len(prod["steps"])} transactions, {count(prod["steps"], "success")} accepted and {count(prod["steps"], "refused")} refused, generated by <code>scripts/treasury-proof.ts</code> on {prod["generatedAt"]}.</p>' + ledger(prod["steps"])),
              ("rehearsal", "A guardian freeze and the alarm levels", f'<p>{len(reh["steps"])} transactions, {count(reh["steps"], "success")} accepted and {count(reh["steps"], "refused")} refused, generated by <code>scripts/treasury-rehearsal.ts</code> on {reh["generatedAt"]}. The alarm levels cannot be shown on the treasury above, because its registry moves only on a public break of secp256k1. These use a registry and treasury made through the factory for rehearsal, where the script holds the level-2 key.</p>' + ledger(reh["steps"])),
+             ("factory", "What the current factory accepts and refuses", f'<p>{len(fac["steps"])} transactions, {count(fac["steps"], "success")} accepted and {count(fac["steps"], "refused")} refused, generated by <code>scripts/treasury-factory.ts</code> on {fac["generatedAt"]}. The rehearsal above was recorded with a first factory that did not check the registry, which is why it could create a production treasury on a rehearsal registry. The current factory refuses that.</p>' + ledger(fac["steps"])),
          ]),
 ]
 

@@ -590,6 +590,10 @@
       {
         "id": "rehearsal",
         "title": "A guardian freeze and the alarm levels"
+      },
+      {
+        "id": "factory",
+        "title": "What the current factory accepts and refuses"
       }
     ]
   }
