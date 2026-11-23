@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NATIVE, assetLabel, baseUnits, isCurrent, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, type Asset } from "./src/treasury-model";
+import { NATIVE, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, type Asset } from "./src/treasury-model";
 
 const A = "0x1111111111111111111111111111111111111111", B = "0x2222222222222222222222222222222222222222", T = "0x3333333333333333333333333333333333333333";
 const k1 = `0x${"01".repeat(32)}` as const, k2 = `0x${"02".repeat(32)}` as const;
@@ -56,4 +56,30 @@ test("an unreadable token is reported and the other assets are still read", asyn
   assert.deepEqual(out.map((x) => "unreadable" in x), [false, true, false, true]);
   assert.equal(out[1].token, T);
   await assert.rejects(readAssets([NATIVE], async () => { throw new Error("rpc down"); }), /rpc down/);
+});
+
+// Second review, finding 4: text that would be ignored is refused, so what is signed is what is shown.
+test("pasted calldata with leftover function or argument text is refused", () => {
+  assert.throws(() => resolveCall({ fn: "", args: "stale ignored arguments", data: "0xdeadbeef" }), /not both/);
+  assert.throws(() => resolveCall({ fn: "approve(address,uint256)", args: `${A}, 1`, data: "0xdeadbeef" }), /not both/);
+  assert.throws(() => resolveCall({ fn: "", args: "", data: "" }), /Enter the function/);
+  assert.throws(() => resolveCall({ fn: "", args: "", data: "0xdead" }), /at least four bytes/);
+  assert.deepEqual(resolveCall({ fn: " ", args: "", data: "  0xDEADBEEF  " }), { data: "0xdeadbeef" });
+  const typed = resolveCall({ fn: "approve(address,uint256)", args: `${B}, 5`, data: "" });
+  assert.equal(typed.data, callData("approve(address,uint256)", `${B}, 5`));
+  assert.match(typed.typed!, /approve\(address,uint256\) with 0x2222.*, 5/);
+});
+
+// Second review, finding 3: the last thing shown before the wallet opens says what is approved.
+test("the prompt for a call names the contract, the QOR, the spender, the amount and the calldata", () => {
+  const max = (1n << 256n) - 1n, data = callData("approve(address,uint256)", `${B}, ${max}`);
+  const text = describeCall({ target: T, value: 10n ** 18n, data, typed: `approve(address,uint256) with ${B}, ${max}` }).join(" ");
+  assert.match(text, /call the contract 0x3333333333333333333333333333333333333333, sending 1 QOR \(1000000000000000000 wei\)/);
+  assert.match(text, /lets 0x2222222222222222222222222222222222222222 take an unlimited amount/i);
+  assert.ok(text.includes(`Full calldata: ${data}`));
+  const small = describeCall({ target: T, value: 0n, data: callData("approve(address,uint256)", `${B}, 7`) }).join(" ");
+  assert.match(small, /take up to 7 base units/i);
+  assert.match(small, /sending 0 QOR \(0 wei\)/);
+  const raw = describeCall({ target: T, value: 0n, data: "0xdeadbeef" }).join(" ");
+  assert.ok(raw.includes("Full calldata: 0xdeadbeef"));
 });

@@ -1,6 +1,6 @@
 // Decisions the treasury page makes that must not depend on timing, on a download having been
 // saved, or on what a token contract says about itself. Kept free of the DOM so they are tested.
-import { formatUnits, isAddress, parseUnits, type Hex } from "viem";
+import { decodeFunctionData, encodeFunctionData, formatEther, formatUnits, isAddress, parseAbi, parseUnits, type Hex } from "viem";
 
 export const NATIVE: Hex = "0x0000000000000000000000000000000000000000";
 const same = (x?: string, y?: string) => !!x && !!y && x.toLowerCase() === y.toLowerCase();
@@ -69,4 +69,61 @@ export async function readAssets(tokens: Hex[], read: (token: Hex) => Promise<As
     if (token !== NATIVE && !isAddress(token)) return { token, unreadable: true as const };
     try { return await read(token); } catch (e) { if (token === NATIVE) throw e; return { token, unreadable: true as const }; }
   }));
+}
+
+/** Calldata for `name(type,...)` and comma-separated arguments. Simple types only. */
+export function callData(signature: string, list: string): Hex {
+  const sig = signature.trim().replace(/^function\s+/, "");
+  const m = /^([A-Za-z_][A-Za-z0-9_]*)\(([^()]*)\)$/.exec(sig);
+  if (!m) throw new Error("Write the function as name(type,type), for example approve(address,uint256).");
+  const types = m[2].split(",").map((x) => x.trim()).filter(Boolean);
+  const given = list.trim() === "" ? [] : list.split(",").map((x) => x.trim());
+  if (given.length !== types.length) throw new Error(`${m[1]} takes ${types.length} argument${types.length === 1 ? "" : "s"} and ${given.length} ${given.length === 1 ? "was" : "were"} given.`);
+  const args = types.map((type, i) => {
+    const v = given[i];
+    if (type === "address") { if (!isAddress(v)) throw new Error(`Argument ${i + 1} must be an address.`); return v; }
+    if (/^u?int(\d+)?$/.test(type)) { if (!/^-?\d+$/.test(v) && !/^0x[0-9a-fA-F]+$/.test(v)) throw new Error(`Argument ${i + 1} must be a whole number in the token's smallest unit.`); return BigInt(v); }
+    if (type === "bool") { if (v !== "true" && v !== "false") throw new Error(`Argument ${i + 1} must be true or false.`); return v === "true"; }
+    if (/^bytes(\d+)?$/.test(type)) { if (!/^0x([0-9a-fA-F]{2})*$/.test(v)) throw new Error(`Argument ${i + 1} must be hex bytes.`); return v; }
+    if (type === "string") return v;
+    throw new Error(`This form cannot encode ${type}. Paste the full calldata instead.`);
+  });
+  return encodeFunctionData({ abi: parseAbi([`function ${m[1]}(${types.join(",")})`]), functionName: m[1], args } as never);
+}
+
+/**
+ * The one call the form describes. Either a function with its arguments or pasted calldata,
+ * never a mixture: text left in a field that would be ignored is refused instead.
+ */
+export function resolveCall(form: { fn: string; args: string; data: string }): { data: Hex; typed?: string } {
+  const fn = form.fn.trim(), args = form.args.trim(), pasted = form.data.trim();
+  if (pasted) {
+    if (fn || args) throw new Error("Fill in either the function and its arguments, or the full calldata, not both. Clear the fields you are not using so nothing is silently ignored.");
+    if (!/^0x([0-9a-fA-F]{2}){4,}$/.test(pasted)) throw new Error("Calldata must be hex and at least four bytes.");
+    return { data: pasted.toLowerCase() as Hex };
+  }
+  if (!fn) throw new Error("Enter the function to call, or paste the full calldata.");
+  return { data: callData(fn, args), typed: `${fn.replace(/^function\s+/, "")} with ${args === "" ? "no arguments" : args}` };
+}
+
+const MAX = (1n << 256n) - 1n;
+const spending = parseAbi(["function approve(address spender, uint256 amount)", "function increaseAllowance(address spender, uint256 addedValue)",
+  "function transfer(address to, uint256 amount)", "function transferFrom(address from, address to, uint256 amount)", "function setApprovalForAll(address operator, bool approved)"]);
+/**
+ * Everything the owner is about to approve, in words: the contract, the QOR sent, the call as
+ * typed, the full calldata, and a plain warning when the call lets someone else take tokens.
+ */
+export function describeCall(c: { target: Hex; value: bigint; data: Hex; typed?: string }): string[] {
+  const lines = [`The treasury will call the contract ${c.target}, sending ${formatEther(c.value)} QOR (${c.value} wei) with the call.`];
+  if (c.typed) lines.push(`Function: ${c.typed}.`);
+  try {
+    const d = decodeFunctionData({ abi: spending, data: c.data });
+    const units = (v: bigint) => v === MAX ? "an unlimited amount" : `up to ${v} base units`;
+    if (d.functionName === "approve" || d.functionName === "increaseAllowance") lines.push(`This lets ${d.args[0]} take ${units(d.args[1])} of the treasury's tokens at that contract, without any further approval.`);
+    if (d.functionName === "transfer") lines.push(`This sends ${d.args[1]} base units of that contract's token to ${d.args[0]}.`);
+    if (d.functionName === "transferFrom") lines.push(`This moves ${d.args[2]} base units of that contract's token from ${d.args[0]} to ${d.args[1]}.`);
+    if (d.functionName === "setApprovalForAll") lines.push(d.args[1] ? `This lets ${d.args[0]} move every token of that collection the treasury holds.` : `This withdraws ${d.args[0]}'s permission over that collection.`);
+  } catch { /* not one of the calls with a known meaning */ }
+  lines.push(`Full calldata: ${c.data}`);
+  return lines;
 }

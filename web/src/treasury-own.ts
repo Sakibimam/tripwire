@@ -6,7 +6,7 @@ import deployed from "../../deployments/treasury-factory.json";
 import record from "../../deployments/treasury.json";
 import { addr, addrUrl, diana, nativeHash, pub, qor, txUrl } from "./chain";
 import { h, link, sectionHeading, type Child } from "./dom";
-import { assetLabel, baseUnits, isCurrent, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
+import { assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
 import { amount, configuration } from "./vault-model";
 
 const factory = deployed.TripwireTreasuryFactory.address as Hex;
@@ -149,25 +149,7 @@ type Record_ = {
   pqSeed?: Hex; pqKeyHash: Hex; capNormal: string; period: string; initialDeposit: string; createdBlock?: string; tokens?: Hex[];
 };
 type Open = Record_ & { treasury: Hex };
-/** Calldata for `name(type,...)` and comma-separated arguments. Simple types only. */
-export function callData(signature: string, list: string): Hex {
-  const sig = signature.trim().replace(/^function\s+/, "");
-  const m = /^([A-Za-z_][A-Za-z0-9_]*)\(([^()]*)\)$/.exec(sig);
-  if (!m) throw new Error("Write the function as name(type,type), for example approve(address,uint256).");
-  const types = m[2].split(",").map((x) => x.trim()).filter(Boolean);
-  const given = list.trim() === "" ? [] : list.split(",").map((x) => x.trim());
-  if (given.length !== types.length) throw new Error(`${m[1]} takes ${types.length} argument${types.length === 1 ? "" : "s"} and ${given.length} ${given.length === 1 ? "was" : "were"} given.`);
-  const args = types.map((type, i) => {
-    const v = given[i];
-    if (type === "address") { if (!isAddress(v)) throw new Error(`Argument ${i + 1} must be an address.`); return v; }
-    if (/^u?int(\d+)?$/.test(type)) { if (!/^-?\d+$/.test(v) && !/^0x[0-9a-fA-F]+$/.test(v)) throw new Error(`Argument ${i + 1} must be a whole number in the token's smallest unit.`); return BigInt(v); }
-    if (type === "bool") { if (v !== "true" && v !== "false") throw new Error(`Argument ${i + 1} must be true or false.`); return v === "true"; }
-    if (/^bytes(\d+)?$/.test(type)) { if (!/^0x([0-9a-fA-F]{2})*$/.test(v)) throw new Error(`Argument ${i + 1} must be hex bytes.`); return v; }
-    if (type === "string") return v;
-    throw new Error(`This form cannot encode ${type}. Paste the full calldata instead.`);
-  });
-  return encodeFunctionData({ abi: parseAbi([`function ${m[1]}(${types.join(",")})`]), functionName: m[1], args } as never);
-}
+export { callData };
 /** `owner` in a record is the account that created the treasury, which the factory's event names. */
 function parse(value: unknown, account: Hex): Record_ {
   const r = value as Record_;
@@ -197,6 +179,12 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   // Counts drawings of the dashboard, so one that finishes late for an account no longer connected is dropped.
   let pass = 0;
   const now = (): View => ({ pass, account: getWallet().account });
+  // The drawing and account an action began under. An action is abandoned if either changes
+  // before it signs or before the wallet opens.
+  let began: View | undefined;
+  const stillLive = () => {
+    if (began && !isCurrent(began, now())) throw new Error("Cancelled: the wallet's account or network changed while this was in progress. Nothing was sent. Check the page, which now shows the account connected, and start again.");
+  };
   // What the owner last typed in the dashboard, kept across the redraw after each action.
   let typed: Record<string, string> = {};
   const hashOf = (seed: Hex) => keccak256(mldsa87.keygen(hexToBytes(seed)).publicKey);
@@ -233,12 +221,21 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     download.disabled = running || !getWallet().account;
     create.disabled = running || !!problem.textContent || !mine || !!rec?.treasury || !downloaded || !saved.checked;
     another.style.display = rec?.treasury ? "" : "none"; another.disabled = running;
+    for (const el of settings) el.disabled = running || !!rec?.treasury;
+    saved.disabled = running;
+  }
+  // While an action runs, what was typed is what is being signed, so the fields are frozen until it ends.
+  function lockForm(): () => void {
+    const live = [...element.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")].filter((el) => !el.disabled && !settings.includes(el as HTMLInputElement) && el !== saved);
+    for (const el of live) el.disabled = true;
+    return () => { for (const el of live) el.disabled = false; };
   }
   const guard = (f: () => Promise<void>) => async () => {
     if (running) return;
-    running = true; validate();
+    running = true; began = now(); validate();
+    const unlock = lockForm();
     try { await f(); } catch (e) { say(reason(e, unit)); }
-    finally { running = false; unit = qor; validate(); }
+    finally { running = false; began = undefined; unit = qor; unlock(); validate(); }
   };
   function saveFile(file: Record_ | undefined = rec, suffix = "") {
     if (!file?.pqSeed) throw new Error("Load your backup file first.");
@@ -291,6 +288,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       return new Promise<Hex>(() => {});
     })();
     const rejected = (e: unknown) => { let code: unknown; if (e instanceof BaseError) e.walk((x) => { code ??= (x as { code?: unknown }).code; return code === 4001; }); return code === 4001 || /user (rejected|denied)/i.test(e instanceof Error ? e.message : ""); };
+    stillLive(); // last check before the wallet opens; nothing is awaited between here and the request
     const sending = wallet.sendTransaction({ to, data, value, gas }).catch(async (e) => {
       if (rejected(e)) throw new Error(`${label}: rejected in the wallet. Nothing was sent.`);
       if (/authori[sz]ation window|insufficient funds/i.test(e instanceof Error ? `${e.message} ${(e as { details?: string }).details ?? ""}` : "")) throw e;
@@ -320,6 +318,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     const enrolled = await Promise.all([...keys.keys()].map(async (k) => await read<boolean>(t, "isPqKey", [k]) ? k : undefined));
     const use = enrolled.filter((k): k is string => !!k).sort((x, y) => BigInt(x) < BigInt(y) ? -1 : 1).slice(0, Number(needed));
     if (BigInt(use.length) < needed) throw new Error(`This treasury needs ${needed} post-quantum keys to sign and ${use.length} ${use.length === 1 ? "is" : "are"} loaded. Load the other keys' backup files below.`);
+    stillLive(); // the reads above took time; do not sign for an account that is no longer connected
     const deadline = block.timestamp + 3600n, message = hexToBytes(digest(nonce, deadline));
     const pairs = use.map((k) => mldsa87.keygen(hexToBytes(keys.get(k)!)));
     return { deadline, pubkeys: pairs.map((kp) => toHex(kp.publicKey)), sigs: pairs.map((kp) => toHex(mldsa87.sign(kp.secretKey, message))) };
@@ -376,7 +375,6 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     if (!r.treasury) throw new Error("The transaction succeeded but no TreasuryCreated event was found. Keep your backup and the receipt.");
     keys.clear(); confirmed.clear(); added.clear(); keys.set(r.pqKeyHash.toLowerCase(), r.pqSeed!); chosen = NATIVE;
     remember(); saveFile();
-    settings.forEach((el) => el.disabled = true);
     await render();
     out.append(h("div", { class: "result info" }, "A second backup file with the treasury's address was downloaded. Keep that one; it is the file this page loads later."));
   });
@@ -384,7 +382,6 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   another.onclick = guard(async () => {
     try { localStorage.removeItem(storageKey()); } catch { /* nothing was stored */ }
     rec = undefined; keys.clear(); confirmed.clear(); added.clear(); typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
-    settings.forEach((el) => el.disabled = false);
     say("Ready for a new treasury. The one you had open is untouched on Diana; its backup file opens it again below.", true);
   });
 
@@ -557,15 +554,15 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
           h("p", {}, frozen ? "The everyday key is frozen. Only the post-quantum keys lift it." : "Stop the everyday key at once, for example if you think it was stolen."),
           frozen
             ? button("Unfreeze with the post-quantum keys", async () => {
-              await act("Unfreeze", t, encodeFunctionData({ abi, functionName: "unfreezePQ", args: [await signed(t, (n, d) => treasuryDigests.unfreeze(t, n, d))] }));
+              await act("Unfreeze", t, encodeFunctionData({ abi, functionName: "unfreezePQ", args: [await signed(t, (n, d) => treasuryDigests.unfreeze(t, n, d))] }), undefined, undefined, `Lifting the freeze on treasury ${t}.`);
             })
-            : button("Freeze the everyday key", async () => { await act("Freeze", t, encodeFunctionData({ abi, functionName: "freeze" })); }, false, !isOwner && !isGuardian),
+            : button("Freeze the everyday key", async () => { await act("Freeze", t, encodeFunctionData({ abi, functionName: "freeze" }), undefined, undefined, `Freezing the everyday key of treasury ${t}.`); }, false, !isOwner && !isGuardian),
           field("Guardian address", who),
           button("Set guardian with the post-quantum keys", async () => {
             const g = who.value.trim() === "" ? NATIVE : who.value.trim() as Hex;
             if (!isAddress(g)) throw new Error("Enter a guardian address, or leave it empty to remove the guardian.");
             const proof = await signed(t, (n, d) => treasuryDigests.setGuardian(t, n, d, g));
-            await act("Set guardian", t, encodeFunctionData({ abi, functionName: "setGuardianPQ", args: [g, proof] }));
+            await act("Set guardian", t, encodeFunctionData({ abi, functionName: "setGuardianPQ", args: [g, proof] }), undefined, undefined, BigInt(g) ? `Naming ${g} as guardian: it can freeze the everyday key and nothing else.` : "Removing the guardian.");
           }, true)),
         h("div", { class: "card" }, h("h3", {}, "Post-quantum keys"),
           h("p", {}, `${needed} of ${keyCount} enrolled ${keyCount === 1n ? "key" : "keys"} must sign. ${loaded} can sign in this page; the backup ${readBack === 1 ? "file" : "files"} of ${readBack} ${readBack === 1 ? "has" : "have"} been read back here.`),
@@ -574,7 +571,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
             const proof = await signed(t, (n, d) => treasuryDigests.addKey(t, n, d, hash));
             saveFile({ ...r, pqSeed: seed, pqKeyHash: hash }, `-key-${hash.slice(2, 10)}`);
             const possession = toHex(mldsa87.sign(kp.secretKey, hexToBytes(treasuryDigests.enroll(t, hash))));
-            await act("Add key", t, encodeFunctionData({ abi, functionName: "addKeyPQ", args: [toHex(kp.publicKey), possession, proof] }));
+            await act("Add key", t, encodeFunctionData({ abi, functionName: "addKeyPQ", args: [toHex(kp.publicKey), possession, proof] }), undefined, undefined, `Enrolling a new post-quantum key, ${hash}.`);
             added.add(hash.toLowerCase());
             // Deliberately not kept for signing: the page cannot know the download was saved.
             followUp = h("div", { class: "result info" }, h("b", {}, "Now load the new key's backup file. "),
@@ -586,14 +583,14 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
             const n = BigInt(count.value);
             requireKeysRemain({ enrolled, confirmed, threshold: needed, newThreshold: n });
             const proof = await signed(t, (nonce, d) => treasuryDigests.setThreshold(t, nonce, d, n));
-            await act("Set threshold", t, encodeFunctionData({ abi, functionName: "setThresholdPQ", args: [n, proof] }));
+            await act("Set threshold", t, encodeFunctionData({ abi, functionName: "setThresholdPQ", args: [n, proof] }), undefined, undefined, `Requiring ${n} of ${keyCount} post-quantum keys to sign from now on.`);
           }, true),
           field("Enrolled key", lose as unknown as HTMLInputElement),
           button("Remove this key", async () => {
             const gone = lose.value as Hex;
             requireKeysRemain({ enrolled, confirmed, threshold: needed, remove: gone });
             const proof = await signed(t, (n, d) => treasuryDigests.removeKey(t, n, d, gone));
-            await act("Remove key", t, encodeFunctionData({ abi, functionName: "removeKeyPQ", args: [gone, proof] }));
+            await act("Remove key", t, encodeFunctionData({ abi, functionName: "removeKeyPQ", args: [gone, proof] }), undefined, undefined, `Removing the post-quantum key ${gone}. It will never be able to sign for this treasury again.`);
             keys.delete(gone.toLowerCase()); confirmed.delete(gone.toLowerCase());
             // Keep the record this browser reopens pointed at a key that is still enrolled.
             if (r.pqKeyHash.toLowerCase() === gone.toLowerCase()) {
@@ -610,7 +607,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
             const next = newOwner.value.trim() as Hex;
             if (!isAddress(next) || BigInt(next) === 0n) throw new Error("Enter the new owner's account address.");
             const proof = await signed(t, (n, d) => treasuryDigests.setOwner(t, n, d, next));
-            await act("Replace owner", t, encodeFunctionData({ abi, functionName: "setOwnerPQ", args: [next, proof] }));
+            await act("Replace owner", t, encodeFunctionData({ abi, functionName: "setOwnerPQ", args: [next, proof] }), undefined, undefined, `Making ${next} the owner. The everyday key of ${holder} stops working for this treasury.`);
           }, true),
           h("p", { class: "note" }, "Any account can send this, so it works when the everyday key is lost or stolen: connect any wallet, load the backup files and name a new owner. The old owner's everyday key stops working at once. Check the address: a wrong one hands the everyday limits to someone else until the post-quantum keys replace it again. The same backup files open the treasury from the new owner's wallet."))),
       h("div", { class: "card treasury-call" }, h("h3", {}, "Call another contract"),
@@ -625,13 +622,11 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
             if (!isAddress(dest)) throw new Error("Enter the contract to call.");
             if (dest.toLowerCase() === t.toLowerCase()) throw new Error("The treasury cannot call itself. Use the actions above to change its settings.");
             if (!(await pub.getCode({ address: dest }))) throw new Error("There is no contract at that address on Diana. To send QOR to an account, use Pay.");
-            const pasted = rawData.value.trim();
-            if (pasted && fn.value.trim()) throw new Error("Fill in either the function and arguments, or the full calldata, not both.");
-            if (pasted && !/^0x([0-9a-fA-F]{2}){4,}$/.test(pasted)) throw new Error("Calldata must be hex and at least four bytes.");
-            const data = pasted ? pasted as Hex : callData(fn.value, fnArgs.value);
+            const { data, typed } = resolveCall({ fn: fn.value, args: fnArgs.value, data: rawData.value });
             const wei = amount(callValue.value, true);
             const proof = await signed(t, (n, d) => treasuryDigests.execute(t, n, d, dest, wei, data));
-            await act(`Call ${short(dest)} (${data.slice(0, 10)})`, t, encodeFunctionData({ abi, functionName: "executePQ", args: [dest, wei, data, proof] }));
+            await act(`Call ${short(dest)} (${data.slice(0, 10)})`, t, encodeFunctionData({ abi, functionName: "executePQ", args: [dest, wei, data, proof] }), undefined, undefined,
+              describeCall({ target: dest, value: wei, data, typed }).join(" "));
           }),
           h("button", { class: "ghost", onclick: preset(standInToken, "approve(address,uint256)", `${standInStaking}, 10000000000000000000`) }, "Example: approve the stand-in staking contract for 10 tokens"),
           h("button", { class: "ghost", onclick: preset(standInStaking, "stake(uint256)", "10000000000000000000") }, "Example: stake 10 stand-in tokens")),
@@ -657,7 +652,6 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     keys.set(candidate.pqKeyHash.toLowerCase(), candidate.pqSeed); confirmed.add(candidate.pqKeyHash.toLowerCase());
     if (same && rec) { if (!rec.pqSeed) rec.pqSeed = candidate.pqSeed, rec.pqKeyHash = candidate.pqKeyHash; } else rec = candidate;
     remember();
-    settings.forEach((el) => el.disabled = true);
     load.value = "";
     await render(); say(same && keys.size > 1 ? `Key verified. ${keys.size} keys are loaded for this treasury.` : "Backup verified against the treasury on Diana.", true);
   });
@@ -679,12 +673,11 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   return { element, refresh: async () => {
     pass++; // whatever is still being drawn was for the previous account
     rec = undefined; keys.clear(); confirmed.clear(); added.clear(); typed = {}; chosen = NATIVE; downloaded = false; saved.checked = false; dashboard.replaceChildren();
-    settings.forEach((el) => el.disabled = false);
     const account = getWallet().account;
     if (account) connectBtn.textContent = `${account.slice(0, 6)}…${account.slice(-4)}`;
     try {
       const stored = account && localStorage.getItem(storageKey());
-      if (stored) { const candidate = parse(JSON.parse(stored), owner()); await check(candidate); rec = candidate; settings.forEach((el) => el.disabled = !!candidate.treasury); await render(); }
+      if (stored) { const candidate = parse(JSON.parse(stored), owner()); await check(candidate); rec = candidate; validate(); await render(); }
     } catch (e) { say(reason(e)); }
     validate();
   } };
