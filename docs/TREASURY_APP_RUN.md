@@ -118,7 +118,7 @@ Not walked: approving the earlier window after the void, since it had to be reje
 earlier call was replayed against Diana instead: it would have passed before the void and fails
 after it.
 
-A further review with a stand-in wallet led to three changes to the lock, not walked with QoreX:
+A further review with a stand-in wallet led to four changes to the lock, not walked with QoreX:
 
 - A lock is never cleared by hand while its approval could still be carried out, and the
   device's clock plays no part. A kept lock that gives a deadline later than the page signs for is
@@ -128,3 +128,7 @@ A further review with a stand-in wallet led to three changes to the lock, not wa
   locked until Diana answers.
 - A deposit left with the wallet is kept across a reload too, so a second deposit cannot be
   started while the first window may still be open.
+- A locked request that reaches Diana and fails there does not release the lock: a failed
+  transaction leaves its approval unused and readable by anyone. The page reads the receipt, says
+  the approval is still usable until it is voided or expires, and stays locked. The same holds for
+  a post-quantum action the page sent itself that is refused on chain.

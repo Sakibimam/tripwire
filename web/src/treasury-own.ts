@@ -189,6 +189,8 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   let left: OpenRequest | undefined;
   // Whether Diana could not be read for the lock on the last try, and whether its kept deadline was cut back to what the chain's clock allows.
   let trouble = false, capped = false;
+  // The transaction, if any, that carried the locked request onto Diana and failed there.
+  let failed: Hex | undefined;
   let slot: string | undefined;
   class StillOpen extends Error {}
   // Counts drawings of the dashboard, so one that finishes late for an account no longer connected is dropped.
@@ -278,12 +280,13 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
       o.pq && settle("Void it with the post-quantum keys", async () => { await voidApprovals(o.pq!.treasury); await render(); }),
       !o.pq && settle("I rejected or closed that wallet window", async () => { if (left === o) settled(o, `${o.label}: you confirmed that the wallet window was rejected or closed. Press Refresh and check before starting again.`); await render(); }),
       settle("Check again", async () => { await checkOpen(o); await render(); }),
+      failed && o.pq && h("div", {}, h("b", {}, `This request was sent and failed on Diana (${failed}), so its approval was not used up. `), `The approval is now public in that failed transaction and anyone can send it again until ${new Date(Number(o.pq.deadline) * 1000).toLocaleTimeString()}. It stays usable until it is voided or expires: void it now.`),
       trouble && h("div", {}, "Diana could not be read to check this request. The page keeps retrying every few seconds and stays locked until Diana answers: only the chain can say whether the approval is still usable."),
       capped && h("div", {}, "The lock kept in this browser gave a deadline later than this page ever signs for, so it is held to one hour past Diana's latest block instead. Voiding the approval also releases it.")));
   }
   function leaveOpen(o: OpenRequest) {
     if (left) return; // the first request left with the wallet is the one being watched; a void for it shares its nonce
-    left = o; trouble = false; capped = false;
+    left = o; trouble = false; capped = false; failed = undefined;
     // Kept under the treasury on screen, so a deposit left with the wallet also locks the page after a reload.
     const t = o.pq?.treasury ?? rec?.treasury;
     slot = t && openKey(t);
@@ -292,7 +295,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   }
   function settled(o: OpenRequest, text: string) {
     if (left !== o) return;
-    left = undefined; trouble = false; capped = false;
+    left = undefined; trouble = false; capped = false; failed = undefined;
     try { if (slot) localStorage.removeItem(slot); } catch { /* nothing kept */ }
     slot = undefined;
     drawOpen(text);
@@ -324,7 +327,15 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
         // At most 25 blocks a pass, so the nonce and deadline are checked promptly even when catching up after a reload.
         for (let n = 0; next <= latest && left === o && !seen && n < 25; next++, n++) {
           const block = await pub.getBlock({ blockNumber: next, includeTransactions: true });
-          seen = block.transactions.find((x) => x.from.toLowerCase() === o.account.toLowerCase() && x.to?.toLowerCase() === o.to.toLowerCase() && x.input.toLowerCase() === o.data.toLowerCase())?.hash;
+          const hit = block.transactions.find((x) => x.from.toLowerCase() === o.account.toLowerCase() && x.to?.toLowerCase() === o.to.toLowerCase() && x.input.toLowerCase() === o.data.toLowerCase())?.hash;
+          if (!hit) continue;
+          // Being in a block is not enough: a transaction that failed there left its approval unused, and readable by anyone.
+          // A receipt that cannot be read stops the pass here, so the same block is read again.
+          const ok = (await pub.getTransactionReceipt({ hash: hit })).status === "success";
+          if (left !== o) break;
+          if (ok) seen = hit;
+          else if (o.pq) { failed = hit; drawOpen(); }
+          else settled(o, `${o.label}: the request left in the wallet was approved there but failed on Diana (${hit}), so nothing was moved by it. Press Refresh and check before starting again.`);
         }
         if (left === o) await checkOpen(o, seen);
         if (next <= latest) continue;
@@ -429,12 +440,17 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
         `${label}: not seen on Diana after three minutes. If a request is still waiting in QoreX, reject it there: approving it would still carry out the action.`)), 180_000))]);
     });
     let hash: Hex;
+    const pq = approval && to.toLowerCase() === approval.treasury.toLowerCase() ? approval : undefined;
     try { hash = await Promise.race([sending, onChain, stopped, switched]); }
-    catch (e) { if (e instanceof StillOpen) leaveOpen({ label, account, to, data, from, pq: approval && to.toLowerCase() === approval.treasury.toLowerCase() ? approval : undefined }); throw e; }
+    catch (e) { if (e instanceof StillOpen) leaveOpen({ label, account, to, data, from, pq }); throw e; }
     finally { clearTimeout(stalled); over = true; cancelWaiting = () => {}; sending.catch(() => {}); }
     say(`${label}: sent, waiting for the receipt.`, true);
     const receipt = await pub.waitForTransactionReceipt({ hash });
-    if (receipt.status !== "success") throw new Error(`${label}: refused on chain.`);
+    if (receipt.status !== "success") {
+      // A failed transaction did not use up its approval, and now shows it to everyone: the page locks until it is voided or expires.
+      if (pq) { leaveOpen({ label, account, to, data, from, pq }); throw new Error(`${label}: refused on chain (${hash}). Its post-quantum approval was not used up and can be read from that failed transaction, so it stays usable by anyone until it is voided or expires. Void it now.`); }
+      throw new Error(`${label}: refused on chain.`);
+    }
     const native = await nativeHash(hash);
     say(`${label}: accepted on chain. `, true, native && link(txUrl(native), "Open receipt"), native && " The explorer opens on Mainnet and says \"Transaction not found\" until you choose Testnet at its top. ", h("div", { class: "note mono" }, hash));
     return receipt;
