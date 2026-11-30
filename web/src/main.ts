@@ -8,18 +8,17 @@ import { abi, addr, addrUrl, diana, digests, nativeHash, proofSteps, pub, qor, r
 import { breakDrill } from "./drill";
 import { realVault } from "./vault";
 import { h, link, sectionHeading, type Child } from "./dom";
-import { docsEntry, docsHome, introduction, keyRules, pageIndex, readiness } from "./editorial";
-import { spendingExample } from "./spending-example";
+import { docsHome, howItWorks, introduction, limits, pageIndex, worstCase } from "./editorial";
 import { payments } from "./payment-records";
-import { treasuryShelf } from "./treasury";
+import { treasuryReceiptCount, treasuryReceipts, treasurySection } from "./treasury";
 import { ownTreasury } from "./treasury-own";
 import { robDemoSection } from "./rob";
+import robRecord from "../../deployments/drain-demo.json";
 
 const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
 const read = <T>(address: Hex, functionName: string, args: unknown[] = []) =>
   pub.readContract({ address, abi, functionName, args } as never) as Promise<T>;
 const DEAD: Hex = "0x000000000000000000000000000000000000dEaD";
-const SESSION = "https://app.devin.ai/sessions/a44ceb2c3f0149d5be119c9f29352e6c";
 const REPO = "https://github.com/Sakibimam/tripwire";
 
 function result(kind: "ok" | "no" | "info", ...kids: Child[]) { return h("div", { class: `result ${kind}` }, ...kids); }
@@ -387,27 +386,16 @@ function qanaryComparison() {
     h("p", { class: "note" }, "What is new here is the chain's own verifier at ML-DSA-87, and an alarm anyone can rehearse end to end with real transactions in a sandbox where they hold the rung-2 key. ", link("https://github.com/RaYYeR220/qanary#readme", "Qanary"), " did the canary-vault idea first."));
 }
 
-function exposureDetails() {
-  const live = h("p", {}, "Reading the canonical vault’s cap and period from Diana…");
-  void Promise.all([read<bigint>(addr.vault, "capNormal"), read<bigint>(addr.vault, "period")]).then(([cap, period]) => {
-    const hours = Number(period) / 3600;
-    live.textContent = `Canonical testnet settings: ${qor(cap)} per ${hours} hours. With no public proof, up to ${qor(2n * cap)} can leave across a window boundary in a span of ${hours} hours, limited by the balance.`;
-  }).catch(() => { live.textContent = "Diana is unavailable. The live cap and period could not be read."; });
-  return h("details", { class: "exposure-detail" },
-    h("summary", {}, "What happens when the allowance resets?"),
-    h("p", {}, "The cap is fixed per window, not a rolling limit. Spending just before and just after a reset can take up to two caps in a span of one period. Another cap becomes available in each later period. A small vault can be emptied entirely. Windows reset on the first spend after expiry, not at midnight."),
-    live, h("p", {}, "The ordinary key cannot raise the cap or change the owner or enrolled key. ", link(`${REPO}/blob/main/test/BoundedLoss.t.sol`, "Inspect the loss-bound test ↗")));
-}
-
 // ---------------------------------------------------------------- page
 
 const ownVaultHeading = ownVault.element.querySelector(":scope > h2")!;
 ownVault.element.prepend(h("div", { class: "section-heading" }, ownVaultHeading));
 
-const receiptHistory = h("section", { id: "proof", class: "proof-section" },
-      h("details", {}, h("summary", {}, `All ${proofSteps.length} receipts`),
-        h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots. The explorer opens on Mainnet: click Testnet at its top once and the receipts load. The hash under each link is the EVM hash, for cast receipt or any RPC.`),
-        h("h3", {}, "The treasury vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B")));
+const receiptHistory = h("details", { class: "proof-details" },
+  h("summary", {}, `The first vault and the alarm ladder: ${proofSteps.length} receipts`),
+  keyReceipts(),
+  h("p", { class: "sub" }, `${proofSteps.length} recorded transactions on Diana. Refusals are real failed receipts, not screenshots. The explorer opens on Mainnet: click Testnet at its top once and the receipts load. The hash under each link is the EVM hash, for cast receipt or any RPC.`),
+  h("h3", {}, "The vault"), proofTable("A"), h("h3", { style: "margin-top:22px" }, "The ladder, in a sandbox"), proofTable("B"));
 
 const canaryNotes = h("section", { class: "claims-section" }, sectionHeading("What the canary can tell you"),
       h("div", { class: "grid" },
@@ -415,8 +403,9 @@ const canaryNotes = h("section", { class: "claims-section" }, sectionHeading("Wh
         h("div", { class: "card" }, h("h3", {}, "The keys have public origins"), h("p", {}, "The canonical canary public keys are derived from published phrases, not chosen by an operator. The registry can verify that derivation on chain.")),
         h("div", { class: "card" }, h("h3", {}, "Any contract can read it"), h("p", {}, "The registry exposes one function, level(). The example bridge pauses operator releases at level 2 while depositors can still withdraw. ", link(addrUrl(addr.bridge), "See it"), "."))));
 
-const tools = h("details", { class: "shelf", id: "tools" },
-    h("summary", {}, "Open the testnet tools"),
+const tools = h("details", { class: "proof-details", id: "tools" },
+    h("summary", {}, "Try the first vault and the alarm yourself (testnet tools)"),
+    h("p", { class: "sub" }, "Tripwire started as a single-owner vault for QOR. It is still live, and its sandbox lets you trip every alarm level with your own wallet."),
     pageIndex(), h("div", { class: "tools-wallet" }, walletBtn, walletStatus),
     h("section", { id: "vault", class: "vault-section" },
       sectionHeading("Live vault balance and allowance", "The Diana registry skips the drill level. It freezes everyday spending only after a valid secp256k1 canary proof."), statusBox),
@@ -429,26 +418,49 @@ const tools = h("details", { class: "shelf", id: "tools" },
     h("details", { class: "technical-notes" }, h("summary", {}, "Technical notes and comparison"),
       qanaryComparison(), canaryNotes));
 
+const robProofs = Object.values((robRecord as { proofs?: Record<string, { status: string; hash?: string; reason?: string }> }).proofs ?? {}).filter((p) => p.hash).length;
+const contracts: [string, string][] = [
+  ["TripwireTreasury (the team treasury)", "0x8526b5e38e2118a62bbaeb49043c4357f7845c4a"],
+  ["TripwireTreasuryFactory", "0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0"],
+  ["Rob this treasury (demo)", robRecord.treasury],
+  ["CanaryRegistry (the tripwire)", addr.registry],
+  ["TripwireVault (first version)", addr.vault],
+  ["CanaryPausedBridge (example reader)", addr.bridge],
+];
+function proofSection() {
+  const check = (title: string, text: string, ...more: Child[]) => h("div", { class: "card" }, h("h3", {}, title), h("p", {}, text), ...more);
+  return h("section", { id: "proof", class: "proof-hub" },
+    sectionHeading("For judges and developers: check every claim", "Everything on this page is a real transaction on QoreChain’s Diana testnet, an automated test or open code. Here is where to check each one."),
+    h("div", { class: "grid proof-grid" },
+      check("126 automated tests", "Unit, fuzz and invariant tests in Foundry, including three suites that replay an outside reviewer’s attacks on the treasury.", link(`${REPO}/tree/main/test`, "Read the tests")),
+      check(`${treasuryReceiptCount + proofSteps.length + robProofs} recorded receipts`, "Accepted and refused transactions for every rule on this page, each with an explorer link. Plus the live count from Rob this treasury.", h("a", { href: "#receipts" }, "See the receipts")),
+      check("QoreChain features it uses", "ML-DSA-87 checked by the pqcVerify precompile inside the contract, post-quantum key registration, hybrid ML-DSA-87 transactions, EVM windows scoped to one contract, the QoreX wallet, and @qorechain/sdk, /evm and /pqc.", link(`${REPO}#readme`, "Read the README")),
+      check("Security review", "A review of every contract and independent attack reviews, with a test for each finding. QoreChain’s two-stage QCAI audit reports go in docs/audit. No human auditor has reviewed it.", link(`${REPO}/blob/main/docs/AUDIT.md`, "Read the review"))),
+    h("div", { id: "receipts", class: "receipts-shelf" }, treasuryReceipts(docsHome), receiptHistory, tools),
+    h("h3", { class: "contracts-title" }, "Contracts on Diana (EVM chain 9800)"),
+    h("div", { class: "tablewrap", tabindex: "0", role: "region", "aria-label": "Contract addresses" }, h("table", {},
+      h("tbody", {}, ...contracts.map(([name, a]) => h("tr", {}, h("th", { scope: "row" }, name), h("td", {}, link(addrUrl(a), a))))))),
+    h("p", { class: "note" }, "In the explorer, choose Testnet at the top. ", link(REPO, "Source code"), " · ", h("a", { href: docsHome }, "Docs")));
+}
+
 document.getElementById("app")!.append(
   h("a", { class: "skip-link", href: "#main" }, "Skip to content"),
   h("header", { class: "top" },
     h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
     h("nav", { class: "top-links", "aria-label": "Site navigation" },
-      h("a", { href: "#rob" }, "Rob it"), h("a", { href: "#two-receipts" }, "Receipts"), h("a", { href: "#treasury" }, "Treasury"), h("a", { href: docsHome }, "Docs")),
+      h("a", { href: "#how" }, "How it works"), h("a", { href: "#rob" }, "Rob it"), h("a", { href: "#treasury" }, "Make one"), h("a", { href: "#proof" }, "Proof")),
     h("span", { class: "network-id" }, "Diana testnet")),
   h("main", { id: "main" },
     introduction(), h("div", { class: "page-content" },
-    spendingExample(exposureDetails()), keyRules(),
-    h("div", { id: "evidence" }, keyReceipts(), receiptHistory),
+    howItWorks(),
     robDemoSection(),
-    docsEntry(),
-    h("div", { class: "library" },
-      h("details", { class: "shelf" }, h("summary", {}, "What Tripwire can and can’t protect"), readiness(REPO)),
-      treasuryShelf(docsHome, myTreasury.element),
-      tools))),
+    worstCase(),
+    treasurySection(myTreasury.element),
+    proofSection(),
+    limits(REPO))),
   h("footer", {},
-    h("p", {}, "Tripwire · QoreChain Diana testnet"),
-    h("div", {}, link(REPO, "Source code"), link(SESSION, "Request changes"))));
+    h("p", {}, "Tripwire · QoreChain Diana testnet · testnet only"),
+    h("div", {}, link(REPO, "Source code"), h("a", { href: docsHome }, "Docs"))));
 
 function revealLinkedSection() {
   const target = document.getElementById(location.hash.slice(1));

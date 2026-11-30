@@ -31,7 +31,6 @@ const stat = (k: string, v: string, n = "") =>
   h("div", { class: "card stat" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), h("div", { class: "n" }, n));
 
 const live = h("div", { role: "status", "aria-live": "polite" }, h("p", { class: "note" }, "Reading the treasury from Diana…"));
-let loaded = false;
 async function refresh() {
   try {
     const [bal, cap, left, tokenBal, tokenCap, tokenLeft, keys, needed, nonce, frozen, guardian, level] = await Promise.all([
@@ -60,40 +59,35 @@ function table(label: string, steps: Step[]) {
       h("td", {}, s.nativeTx ? link(txUrl(s.nativeTx), "Open receipt · select Testnet") : "", h("div", { class: "note mono", title: s.tx }, short(s.tx))))))));
 }
 
-const rule = (title: string, text: string) => h("div", { class: "card" }, h("h3", {}, title), h("p", {}, text));
-
-/** A shelf for the page's library: what the treasury adds, its live state, its receipts. */
-export function treasuryShelf(docs: string, own: HTMLElement) {
-  const a = production.steps as Step[], b = rehearsal.steps as Step[];
-  const shelf = h("details", { class: "shelf", id: "treasury" },
-    h("summary", {}, "The treasury: tokens, shared approval and a freeze"),
-    h("section", { class: "vault-section treasury-section" },
-      sectionHeading("A second contract for a team's funds",
-        "The vault above holds QOR for one owner. The treasury holds QOR and tokens, lets several post-quantum keys share approval, and can be frozen at once."),
-      live,
-      h("p", { class: "note" }, "Read live from Diana (chain 9800). Treasury ", link(addrUrl(address), short(address)),
-        ", created with its post-quantum key already bound. The token is a test token deployed for this record, not a real asset.")),
-    h("section", {},
-      h("div", { class: "grid" },
-        rule("A limit for each asset", "The everyday key spends QOR and each token up to its own daily limit. A token with no limit set cannot be spent by the everyday key at all."),
-        rule("Anything larger needs the other key", "A larger payment, a call to another contract, or a change of limit, owner or guardian goes through only with ML-DSA-87 signatures, checked by the chain."),
-        rule("Shared approval", "Up to 16 post-quantum keys can be enrolled, with a number that must sign together. A second key at one-of-two is a backup if the first is lost."),
-        rule("Freeze now, ask later", "The owner or a named guardian can stop the everyday key at once. Only the post-quantum keys can lift it, and they keep working while it is frozen."),
-        rule("A watcher", "A script reads the treasury's events, posts alerts to a webhook, and can freeze as the guardian when a payment goes to an address it does not expect."),
-        rule("What it does not do", "If every post-quantum key is lost there is no way back. The period cannot change after creation. It is unaudited and on a testnet."))),
-    own,
-    h("section", { class: "proof-section" },
-      h("h3", {}, `The treasury on the canonical registry · ${a.length} receipts`), table("the treasury", a),
-      h("h3", { style: "margin-top:22px" }, `A guardian freeze and the alarm levels, in a rehearsal · ${b.length} receipts`),
-      h("p", { class: "sub" }, "The alarm levels cannot be shown on the treasury above: its registry moves only on a public break of secp256k1. These receipts use a rehearsal registry and treasury made by the first factory ",
-        link(addrUrl(rehearsal.TripwireTreasuryFactory.address), short(rehearsal.TripwireTreasuryFactory.address)), ", where the script holds the alarm key."),
-      table("the rehearsal", b),
-      h("h3", { style: "margin-top:22px" }, `What the current factory accepts and refuses · ${factoryRecord.steps.length} receipts`),
-      h("p", { class: "sub" }, "The rehearsal above used a first factory with no check on the registry. It is superseded: do not create anything through it, and a treasury it reports is not proof of a genuine one. The current factory ",
-        link(addrUrl(factoryRecord.TripwireTreasuryFactory.address), short(factoryRecord.TripwireTreasuryFactory.address)),
-        " creates a production treasury only on the canonical registry, and a rehearsal only on a registry it made itself. This page accepts a treasury only if this factory's own creation event records it."),
-      table("the factory", factoryRecord.steps as Step[]),
-      h("p", { class: "note" }, h("a", { href: `${docs}treasury.html` }, "Read how the treasury works in the docs"))));
-  shelf.addEventListener("toggle", () => { if (shelf.open && !loaded) { loaded = true; void refresh(); } });
-  return shelf;
+/** The team treasury, open on the page: a treasury we run, read live, and the app to create one. */
+export function treasurySection(own: HTMLElement) {
+  void refresh();
+  return h("section", { id: "treasury", class: "vault-section treasury-section" },
+    sectionHeading("Make a treasury for your team",
+      "Pick a daily limit, make a quantum-safe key in this page and keep its backup file. You need the QoreX wallet on QoreChain's Diana testnet. Below is a treasury we already run, read live, then the steps to create your own."),
+    h("h3", { class: "treasury-live-title" }, "A treasury we run, live"),
+    live,
+    h("p", { class: "note" }, "Read live from Diana (chain 9800). Treasury ", link(addrUrl(address), short(address)),
+      ", created with its quantum-safe key already bound. TST is a test token deployed for this record, not a real asset."),
+    own);
 }
+
+/** Every recorded receipt for the treasury contract and its factory. */
+export function treasuryReceipts(docs: string) {
+  const a = production.steps as Step[], b = rehearsal.steps as Step[];
+  return h("details", { class: "proof-details" },
+    h("summary", {}, `The team treasury: ${a.length + b.length + factoryRecord.steps.length} receipts`),
+    h("h3", {}, `The treasury on the canonical registry · ${a.length} receipts`), table("the treasury", a),
+    h("h3", { style: "margin-top:22px" }, `A guardian freeze and the alarm levels, in a rehearsal · ${b.length} receipts`),
+    h("p", { class: "sub" }, "The alarm levels cannot be shown on the treasury above: its registry moves only on a public break of secp256k1. These receipts use a rehearsal registry and treasury made by the first factory ",
+      link(addrUrl(rehearsal.TripwireTreasuryFactory.address), short(rehearsal.TripwireTreasuryFactory.address)), ", where the script holds the alarm key."),
+    table("the rehearsal", b),
+    h("h3", { style: "margin-top:22px" }, `What the current factory accepts and refuses · ${factoryRecord.steps.length} receipts`),
+    h("p", { class: "sub" }, "The rehearsal above used a first factory with no check on the registry. It is superseded: do not create anything through it, and a treasury it reports is not proof of a genuine one. The current factory ",
+      link(addrUrl(factoryRecord.TripwireTreasuryFactory.address), short(factoryRecord.TripwireTreasuryFactory.address)),
+      " creates a production treasury only on the canonical registry, and a rehearsal only on a registry it made itself. This page accepts a treasury only if this factory's own creation event records it."),
+    table("the factory", factoryRecord.steps as Step[]),
+    h("p", { class: "note" }, h("a", { href: `${docs}treasury.html` }, "Read how the treasury works in the docs")));
+}
+
+export const treasuryReceiptCount = production.steps.length + rehearsal.steps.length + factoryRecord.steps.length;

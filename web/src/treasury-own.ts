@@ -849,7 +849,7 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
   }, true);
 
   const element = h("section", { id: "own-treasury", class: "vault-section treasury-section" },
-    sectionHeading("Create a treasury of your own", "A wallet on the Diana testnet creates it through the factory. The post-quantum key is made in this page and saved to a file you keep."),
+    sectionHeading("Create your own", "Connect QoreX on the Diana testnet. The factory creates the treasury; the quantum-safe (post-quantum) key is made in this page and saved to a file you keep."),
     h("div", { class: "result no" }, h("b", {}, "Diana testnet only. Test QOR and unaudited contracts. "), "Do not use with real funds. The factory creates this treasury on the canonical registry, the only one it accepts outside a rehearsal."),
     h("div", { class: "tools-wallet" }, connectBtn, walletOut),
     h("div", { class: "card" },
