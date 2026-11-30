@@ -429,15 +429,18 @@ const contracts: [string, string][] = [
 ];
 function proofSection() {
   const check = (title: string, text: string, ...more: Child[]) => h("div", { class: "card" }, h("h3", {}, title), h("p", {}, text), ...more);
+  const fig = (value: string, label: string, more: Child) => h("div", { class: "proof-fig" }, h("span", { class: "fig-v" }, value), h("span", { class: "fig-k" }, label), more);
   return h("section", { id: "proof", class: "proof-hub" },
     sectionHeading("For judges and developers: check every claim", "Everything on this page is a real transaction on QoreChain’s Diana testnet, an automated test or open code. Here is where to check each one."),
-    h("div", { class: "grid proof-grid" },
-      check("126 automated tests", "Unit, fuzz and invariant tests in Foundry, including three suites that replay an outside reviewer’s attacks on the treasury.", link(`${REPO}/tree/main/test`, "Read the tests")),
-      check(`${treasuryReceiptCount + proofSteps.length + robProofs} recorded receipts`, "Accepted and refused transactions for every rule on this page, each with an explorer link. Plus the live count from Rob this treasury.", h("a", { href: "#receipts" }, "See the receipts")),
+    h("div", { class: "proof-figs" },
+      fig("126", "automated tests in 9 suites, including three that replay an outside reviewer’s attacks", link(`${REPO}/tree/main/test`, "Read the tests")),
+      fig(String(treasuryReceiptCount + proofSteps.length + robProofs), "recorded receipts, accepted and refused, each with an explorer link", h("a", { href: "#receipts" }, "See the receipts")),
+      fig(String(contracts.length), "contracts live on Diana, EVM chain 9800", h("a", { href: "#contracts" }, "See the addresses"))),
+    h("div", { class: "proof-pair" },
       check("QoreChain features it uses", "ML-DSA-87 checked by the pqcVerify precompile inside the contract, post-quantum key registration, hybrid ML-DSA-87 transactions, EVM windows scoped to one contract, the QoreX wallet, and @qorechain/sdk, /evm and /pqc.", link(`${REPO}#readme`, "Read the README")),
       check("Security review", "A review of every contract and independent attack reviews, with a test for each finding. QoreChain’s two-stage QCAI audit reports go in docs/audit. No human auditor has reviewed it.", link(`${REPO}/blob/main/docs/AUDIT.md`, "Read the review"))),
     h("div", { id: "receipts", class: "receipts-shelf" }, treasuryReceipts(docsHome), receiptHistory, tools),
-    h("h3", { class: "contracts-title" }, "Contracts on Diana (EVM chain 9800)"),
+    h("h3", { id: "contracts", class: "contracts-title" }, "Contracts on Diana (EVM chain 9800)"),
     h("div", { class: "tablewrap", tabindex: "0", role: "region", "aria-label": "Contract addresses" }, h("table", {},
       h("tbody", {}, ...contracts.map(([name, a]) => h("tr", {}, h("th", { scope: "row" }, name), h("td", {}, link(addrUrl(a), a))))))),
     h("p", { class: "note" }, "In the explorer, choose Testnet at the top. ", link(REPO, "Source code"), " · ", h("a", { href: docsHome }, "Docs")));
