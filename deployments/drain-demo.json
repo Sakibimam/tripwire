@@ -93,8 +93,8 @@
       "0xDA38F467Ac9d452E10E09536f819d56c9acc1abd"
     ],
     "blocks": 17280,
-    "maxTxs": 200,
-    "maxValue": 300000,
+    "maxTxs": 1000,
+    "maxValue": 5000000,
     "openTx": "21AC444556475521D6CF4743F9C266A519396F59DB1F401C73242B2C8AF2CBDB"
   },
   "safetyCheck": {

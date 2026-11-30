@@ -18,7 +18,7 @@ other tools. The treasury contract—not the web page—is the security boundary
 allows calls only to this treasury, and the cap limits ordinary-key spending. This is a testnet
 demonstration, not theft detection or a production custody setup.
 
-Live page URL: <!-- DEMO_URL -->
+Live page: https://tripwire-rosy.vercel.app/#rob
 
 ## Setup and recorded proofs
 
@@ -86,13 +86,17 @@ unfreeze, maintenance reported balance 1.9 QOR, spent today 0.1 QOR, frozen no, 
 - **Send this account's own QOR elsewhere** attempts a plain account transfer to the burn address;
   it is refused before inclusion because the EVM window is scoped to the treasury.
 - **Freeze it** succeeds for the everyday owner key. A frozen treasury cannot spend even within
-  the cap. Only the post-quantum key can lift the freeze. Maintenance checks every 20 minutes and
-  usually unfreezes within that if the scoped window has enough value. If the attempt budget is
+  the cap. Only the post-quantum key can lift the freeze. Maintenance is scheduled three times an
+  hour (GitHub runs schedules late or skips them under load) and unfreezes on its next run if the
+  scoped window has enough value. If the attempt budget is
   exhausted, maintenance waits until the one-hour window-reopen cooldown allows a fresh window. A
   determined griefer can keep it frozen for most of an hour at a time.
 
-The window is limited to 17,280 blocks (about seven hours), at most 200 transactions, and 300,000
-uqor of value plus maximum gas charges. At 150,000 gas and 110 gwei, one zero-value attempt costs
+The first window (recorded above) allowed 200 transactions and 300,000 uqor; 13 visitor attempts
+used it up on 2026-11-30, so the record now asks maintenance for 1,000 transactions and 5,000,000
+uqor (5 QOR) per window, about 300 page attempts. The window is limited to 17,280 blocks (about seven
+hours) and that value budget of value plus maximum gas charges. The demo account pays only the gas
+actually used, about 0.0075 QOR per refused attempt. At 150,000 gas and 110 gwei, one zero-value attempt costs
 about 0.0165 QOR of that budget; the 0.05 QOR spend also counts its transferred value. As a result,
 the value budget—not the nominal 200-transaction limit—usually caps the number of attempts. When
 the window expires or its usable budget is spent, the page says maintenance can reopen an exhausted
@@ -102,7 +106,7 @@ its transaction counter reaches zero or its remaining value falls below the cost
 transaction (16,500 uQOR). Reopening due to exhaustion is deferred while more than 14,820 blocks
 remain (2,460 blocks, about an hour, since the last opening). If frozen, maintenance also waits for
 enough value to cover the 800,000-gas unfreeze transaction (88,000 uQOR). This limits replenishment
-to at most one 0.3 QOR window budget per hour; window value includes transaction values and maximum
+to at most one window budget (now 5 QOR) per hour; window value includes transaction values and maximum
 gas charges.
 
 This bounds ordinary-key loss; it does not detect a compromise. The test uses faucet QOR only.
@@ -110,7 +114,9 @@ This bounds ordinary-key loss; it does not detect a compromise. The test uses fa
 ## Maintenance
 
 The GitHub Actions workflow [`.github/workflows/drain-demo.yml`](../.github/workflows/drain-demo.yml)
-runs every 20 minutes and on manual dispatch. It needs these repository secrets:
+is scheduled at minutes 7, 27 and 47 of each hour and runs on manual dispatch. GitHub runs
+schedules late or skips them under load, so a run can trail the schedule by hours; the larger
+window budget is what keeps the demo usable between runs. It needs these repository secrets:
 
 - `DEMO_PQC_RECOVERY_CODE`: the demo account's native ML-DSA-87 recovery code.
 - `DEMO_TREASURY_PQ_KEY`: JSON with `publicKey` and `secretKey` hex fields for the treasury's
