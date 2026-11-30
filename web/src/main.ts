@@ -196,17 +196,6 @@ const sandboxWalletStatus = liveBox();
 const walletBtn = h("button", { class: "ghost", onclick: () => requestConnection(walletStatus) }, "Connect wallet");
 const sandboxWalletBtn = h("button", { onclick: () => requestConnection(sandboxWalletStatus) }, "Connect wallet");
 const sandboxBox = h("div");
-// The navbar's wallet: the same connection as the tools below, shown as a connected-wallet chip.
-const navStatus = h("div", { class: "nav-status", role: "status", "aria-live": "polite" });
-const navWalletText = h("span", { class: "nav-wallet-addr" }, "Connect", h("span", { class: "nav-wallet-word" }, " wallet"));
-const navWallet = h("button", { class: "nav-wallet", type: "button", onclick: () => requestConnection(navStatus) },
-  h("span", { class: "nav-net" }, h("span", { class: "nav-dot", "aria-hidden": "true" }), "Diana testnet"), navWalletText);
-function setNavWallet(a?: Hex) {
-  navWallet.classList.toggle("is-connected", !!a);
-  navWalletText.replaceChildren(...(a ? [short(a)] : ["Connect", h("span", { class: "nav-wallet-word" }, " wallet")]));
-  navWallet.setAttribute("aria-label", a ? `Wallet ${a} on Diana testnet` : "Connect a wallet on Diana testnet");
-  if (a) setTimeout(() => navStatus.replaceChildren(), 4000);
-}
 const myTreasury = ownTreasury(() => ({ account, provider }), requestConnection);
 
 async function requestConnection(out: HTMLElement) {
@@ -225,7 +214,6 @@ function watchWallet(p: EIP1193Provider) {
     if (next?.toLowerCase() === account?.toLowerCase()) return;
     account = next;
     walletBtn.textContent = next ? short(next) : "Connect wallet";
-    setNavWallet(next);
     if (sandbox && sandbox.owner.toLowerCase() !== next?.toLowerCase()) sandbox = undefined;
     try { await myTreasury.refresh(); } catch { /* redrawn on the next connection */ }
     try { if (next) await ownVault.refresh(); } catch { /* redrawn on the next connection */ }
@@ -252,7 +240,6 @@ async function connect(out: HTMLElement) {
   await ownVault.refresh();
   await myTreasury.refresh();
   walletBtn.textContent = short(a);
-  setNavWallet(a);
   setResult(out, result("ok", "Wallet connected on Diana testnet."));
   // A saved sandbox counts only for this account and the factory this page talks to.
   if (sandbox && (sandbox.owner.toLowerCase() !== a.toLowerCase() || sandbox.factory?.toLowerCase() !== addr.factory.toLowerCase())) sandbox = undefined;
@@ -457,20 +444,12 @@ function proofSection() {
 }
 
 function siteHeader() {
-  const links = h("nav", { id: "site-nav", class: "top-links", "aria-label": "Site navigation" },
-    h("a", { href: "#how" }, "How it works"),
-    h("a", { href: "#rob", class: "nav-primary" }, "Try the attack"),
-    h("a", { href: "#treasury" }, "Create a treasury"),
-    h("a", { href: "#proof" }, "Proof"));
-  const header = h("header", { class: "top" });
-  const menu = h("button", { class: "nav-menu", type: "button", "aria-expanded": "false", "aria-controls": "site-nav", onclick: () => {
-    const open = header.classList.toggle("menu-open"); menu.setAttribute("aria-expanded", String(open)); menu.textContent = open ? "Close" : "Menu";
-  } }, "Menu");
-  links.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest("a")) { header.classList.remove("menu-open"); menu.setAttribute("aria-expanded", "false"); menu.textContent = "Menu"; } });
-  header.append(
+  const nav = (href: string, long: string, short: string) => h("a", { href }, h("span", { class: "nav-long" }, long), h("span", { class: "nav-short" }, short));
+  return h("header", { class: "top" },
     h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
-    links, h("div", { class: "nav-end" }, navWallet, menu), navStatus);
-  return header;
+    h("nav", { class: "top-links", "aria-label": "Site navigation" },
+      nav("#how", "How it works", "How it works"), nav("#rob", "Try the attack", "Attack"), nav("#treasury", "Create a treasury", "Create"), nav("#proof", "Proof", "Proof")),
+    h("span", { class: "network-id" }, "Diana testnet"));
 }
 
 document.getElementById("app")!.append(

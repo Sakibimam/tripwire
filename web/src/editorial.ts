@@ -33,25 +33,18 @@ export function introduction() {
     set("live-refused", refusedText(s), "rejected by the contract");
   });
   return h("section", { class: "intro", "aria-labelledby": "intro-title" },
-    h("div", { class: "hero" },
-      h("div", { class: "hero-copy" },
-        h("p", { class: "kicker" }, "Treasury protection for teams · QoreChain"),
-        h("h1", { id: "intro-title" }, h("span", {}, "They can steal the key."), " ", h("span", {}, "Not the treasury.")),
-        h("p", { class: "intro-deck" }, "Your everyday wallet key keeps paying bills, up to a daily limit. Anything bigger needs a second, quantum-safe key. A thief with the everyday key gets one day’s allowance. Never the treasury."),
-        h("div", { class: "intro-actions" },
-          h("a", { class: "example-link", href: "#rob" }, "Try to steal it", h("span", { "aria-hidden": "true" }, "↓")),
-          h("a", { class: "second-link", href: "#how" }, "How it works")),
-        h("p", { class: "intro-note" }, "A live treasury on QoreChain testnet. Its key is public. No wallet needed.")),
-      h("div", { class: "hero-art", "aria-hidden": "true" },
-        h("img", { class: "hero-key quantum", src: "./engraved-separate.svg", alt: "", width: 420, height: 250 }),
-        h("img", { class: "hero-key everyday", src: "./engraved-everyday.svg", alt: "", width: 420, height: 250 }),
-        h("span", { class: "hero-tag tag-everyday" }, h("b", {}, "Everyday key"), "pays up to the daily limit"),
-        h("span", { class: "hero-tag tag-quantum" }, h("b", {}, "Quantum-safe key"), "signs everything else")),
-      h("ul", { class: "hero-legend" },
-        h("li", {}, h("span", { class: "sw copper", "aria-hidden": "true" }), h("span", {}, h("b", {}, "Everyday key "), "pays up to the daily limit")),
-        h("li", {}, h("span", { class: "sw green", "aria-hidden": "true" }), h("span", {}, h("b", {}, "Quantum-safe key "), "signs everything else")))),
-    h("div", { class: "hero-proof" }, strip,
-      h("p", { class: "intro-tech" }, "Quantum-safe signatures are ML-DSA-87, checked inside the contract by QoreChain’s pqcVerify precompile.")));
+    h("div", { class: "key-plate", "aria-hidden": "true" },
+      h("img", { class: "engraving everyday", src: "./engraved-everyday.svg", alt: "", width: 420, height: 250 }),
+      h("img", { class: "engraving separate", src: "./engraved-separate.svg", alt: "", width: 420, height: 250 })),
+    h("div", { class: "intro-copy" },
+      h("p", { class: "kicker" }, "Treasury protection for teams · QoreChain"),
+      h("h1", { id: "intro-title" }, h("span", {}, "They can steal the key."), " ", h("span", {}, "Not the treasury.")),
+      h("p", { class: "intro-deck" }, "Your everyday wallet key keeps paying bills, up to a daily limit. Anything bigger needs a second, quantum-safe key. A thief with the everyday key gets one day’s allowance. Never the treasury."),
+      h("div", { class: "intro-actions" },
+        h("a", { class: "example-link", href: "#rob" }, "Try to steal it", h("span", { "aria-hidden": "true" }, "↓"))),
+      h("small", {}, "A live treasury on QoreChain testnet. Its key is public. No wallet needed.")),
+    strip,
+    h("p", { class: "intro-tech" }, "Quantum-safe signatures are ML-DSA-87, checked inside the contract by QoreChain’s pqcVerify precompile."));
 }
 
 export function howItWorks() {
