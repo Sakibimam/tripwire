@@ -86,9 +86,10 @@ unfreeze, maintenance reported balance 1.9 QOR, spent today 0.1 QOR, frozen no, 
 - **Send this account's own QOR elsewhere** attempts a plain account transfer to the burn address;
   it is refused before inclusion because the EVM window is scoped to the treasury.
 - **Freeze it** succeeds for the everyday owner key. A frozen treasury cannot spend even within
-  the cap. Only the post-quantum key can lift the freeze. Maintenance checks every 10 minutes and
-  can unfreeze on its next run if the scoped window has enough value. If the attempt budget is
-  exhausted, maintenance waits until the one-hour window-reopen cooldown allows a fresh window.
+  the cap. Only the post-quantum key can lift the freeze. Maintenance checks every 20 minutes and
+  usually unfreezes within that if the scoped window has enough value. If the attempt budget is
+  exhausted, maintenance waits until the one-hour window-reopen cooldown allows a fresh window. A
+  determined griefer can keep it frozen for most of an hour at a time.
 
 The window is limited to 17,280 blocks (about seven hours), at most 200 transactions, and 300,000
 uqor of value plus maximum gas charges. At 150,000 gas and 110 gwei, one zero-value attempt costs
@@ -109,7 +110,7 @@ This bounds ordinary-key loss; it does not detect a compromise. The test uses fa
 ## Maintenance
 
 The GitHub Actions workflow [`.github/workflows/drain-demo.yml`](../.github/workflows/drain-demo.yml)
-runs every 10 minutes and on manual dispatch. It needs these repository secrets:
+runs every 20 minutes and on manual dispatch. It needs these repository secrets:
 
 - `DEMO_PQC_RECOVERY_CODE`: the demo account's native ML-DSA-87 recovery code.
 - `DEMO_TREASURY_PQ_KEY`: JSON with `publicKey` and `secretKey` hex fields for the treasury's

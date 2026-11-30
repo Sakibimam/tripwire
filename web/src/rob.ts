@@ -5,7 +5,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import deploymentFile from "../../deployments/drain-demo.json";
 import { diana, pub } from "./chain";
 import { h, link, sectionHeading } from "./dom";
-import { classifyTransaction, decodeFailure, explainRefusal, type TransactionOutcome } from "./rob-model";
+import { classifyTransaction, decodeFailure, explainRefusal, isBudgetRefusal, type TransactionOutcome } from "./rob-model";
 
 type DemoDeployment = {
   chainId: number;
@@ -33,7 +33,7 @@ const REST = "https://api-testnet.qore.host";
 const FEE = 110_000_000_000n;
 const GAS = 150_000n;
 const GAS_BUDGET_UQOR = (GAS * FEE + 999_999_999_999n) / 1_000_000_000_000n;
-const BUDGET_NOTICE = "The stolen key's EVM window budget is used up; maintenance checks every 10 minutes and can reopen an exhausted window after the hourly cooldown.";
+const BUDGET_NOTICE = "The stolen key's EVM window budget is used up; maintenance checks every 20 minutes and can reopen an exhausted window after the hourly cooldown.";
 const read = <T>(functionName: string, args: unknown[] = []) =>
   pub.readContract({ address: deployment.treasury, abi: treasuryAbi, functionName, args } as never) as Promise<T>;
 const qor = (wei: bigint) => `${Number(formatEther(wei)).toLocaleString("en", { maximumFractionDigits: 4 })} QOR`;
@@ -148,13 +148,15 @@ export function robDemoSection() {
     } catch (error) {
       outcome = classifyTransaction({ error });
     }
+    let refusalNodeMessage: string | undefined;
     if (outcome.type === "refused before inclusion") {
-      outcome = { ...outcome, reason: explainRefusal(refusalAction, outcome.reason) };
+      refusalNodeMessage = outcome.reason;
+      outcome = { ...outcome, reason: explainRefusal(refusalAction, refusalNodeMessage) };
     }
     sessionLog.unshift({ label, outcome });
     sessionLog.splice(8);
     renderLog();
-    if (outcome.type === "refused before inclusion" && /window|budget|target|expired|expiry/i.test(outcome.reason)) {
+    if (refusalNodeMessage !== undefined && isBudgetRefusal(refusalNodeMessage)) {
       budgetNotice.textContent = BUDGET_NOTICE;
     }
     await refreshStatus();
@@ -208,7 +210,7 @@ export function robDemoSection() {
         encodeFunctionData({ abi: treasuryAbi, functionName: "setCapPQ", args: [NATIVE, parseEther("1"), parseEther("1"), emptyAuth()] })))),
     h("div", { class: "card" }, h("h3", {}, "Send the account's own QOR elsewhere"), h("p", {}, "A plain account transfer is outside the treasury-only window."), runButton("Send 0.01 QOR elsewhere", () =>
       attempt("Plain 0.01 QOR transfer to the fixed burn address", DEAD, undefined, parseEther("0.01"), "elsewhere"))),
-    h("div", { class: "card" }, h("h3", {}, "Freeze it"), h("p", {}, "Freezing stops everyday spending. Only a post-quantum key can lift the freeze; maintenance checks every 10 minutes and can reopen exhausted windows after the hourly cooldown."), runButton("Freeze it", () =>
+    h("div", { class: "card" }, h("h3", {}, "Freeze it"), h("p", {}, "Freezing stops everyday spending. Only a post-quantum key can lift the freeze. Maintenance checks every 20 minutes and usually unfreezes within that. If someone has also used up the stolen key's window budget, the unfreeze waits for the hourly reopen, so a determined griefer can keep it frozen for most of an hour at a time."), runButton("Freeze it", () =>
       attempt("Freeze the treasury", deployment.treasury, encodeFunctionData({ abi: treasuryAbi, functionName: "freeze" })))));
 
   void refreshStatus();

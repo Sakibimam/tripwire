@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { encodeErrorResult, parseAbi, type Hex } from "viem";
-import { classifyTransaction, decodeFailure, explainRefusal } from "./src/rob-model";
+import { classifyTransaction, decodeFailure, explainRefusal, isBudgetRefusal } from "./src/rob-model";
 
 const errors = parseAbi([
   "error OverCap(uint256 requested, uint256 remaining)",
@@ -52,4 +52,19 @@ test("explains other pre-inclusion refusals without a recipient-specific claim",
     explainRefusal("treasury", "the account is not authorized"),
     "Refused by Diana before inclusion. Node said: the account is not authorized",
   );
+});
+
+test("does not classify a generic node message as a budget refusal", () => {
+  assert.equal(isBudgetRefusal("Missing or invalid parameters"), false);
+});
+
+test("uses the raw node message for elsewhere budget detection", () => {
+  const nodeMessage = "Missing or invalid parameters";
+  const explanation = explainRefusal("elsewhere", nodeMessage);
+  assert.equal(explanation.endsWith(nodeMessage), true);
+  assert.equal(isBudgetRefusal(nodeMessage), false);
+});
+
+test("classifies an expired EVM window as a budget refusal", () => {
+  assert.equal(isBudgetRefusal("evm window expired"), true);
 });

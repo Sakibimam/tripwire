@@ -80,6 +80,10 @@ export function explainRefusal(action: "elsewhere" | "treasury", nodeMessage: st
   return `Refused by Diana before inclusion. Node said: ${nodeMessage}`;
 }
 
+export function isBudgetRefusal(nodeMessage: string): boolean {
+  return /window|budget|target|expired|expiry/i.test(nodeMessage);
+}
+
 export function classifyTransaction(input: {
   hash?: Hex;
   block?: number;
