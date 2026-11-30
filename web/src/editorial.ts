@@ -8,46 +8,42 @@ const qor = (wei: bigint) => `${Number(formatEther(wei)).toLocaleString("en", { 
 const tech = (...kids: Child[]) => h("p", { class: "tech" }, h("span", { class: "tech-label" }, "Under the hood"), ...kids);
 
 export function introduction() {
-  const row = (label: string, id: string, note: string, signature = false) =>
-    h("div", { class: `ledger-row${signature ? " signature" : ""}` },
-      h("dt", {}, label, h("span", { class: "ledger-n" }, note)), h("dd", { id }, "…"));
-  const ledger = h("dl", { class: "ledger", role: "status", "aria-live": "polite", "aria-label": "Rob this treasury, live from the testnet" },
-    row("In the treasury", "live-balance", "test QOR, read from Diana"),
-    row("Its everyday key", "live-key", "published on this page"),
-    row("Most a thief can take today", "live-left", "the daily limit"),
-    row("Theft attempts refused", "live-refused", "each one a failed transaction", true));
+  const fig = (label: string, id: string, note: string) =>
+    h("div", { class: "live-fig" }, h("span", { class: "live-k" }, label), h("b", { id, class: "live-v" }, "…"), h("span", { class: "live-n" }, note));
+  const strip = h("div", { class: "live-strip", role: "status", "aria-live": "polite", "aria-label": "Live from the testnet" },
+    fig("In the treasury now", "live-balance", "real testnet coins"),
+    fig("Its everyday key", "live-key", "published below"),
+    fig("Most a thief can take today", "live-left", "the daily limit"),
+    fig("Theft attempts refused", "live-refused", "by the contract, on chain"));
   onRobState((s) => {
-    const set = (id: string, text: string) => { const el = ledger.querySelector<HTMLElement>(`#${id}`); if (el) el.textContent = text; };
-    if (s instanceof Error) { ledger.dataset.state = "error"; set("live-balance", "–"); set("live-left", "–"); set("live-refused", "–"); set("live-key", "Public"); return; }
-    ledger.dataset.state = "ok";
+    const set = (id: string, text: string) => { const el = strip.querySelector<HTMLElement>(`#${id}`); if (el) el.textContent = text; };
+    if (s instanceof Error) { strip.dataset.state = "error"; set("live-balance", "–"); set("live-left", "–"); set("live-refused", "–"); set("live-key", "Public"); return; }
+    strip.dataset.state = "ok";
     set("live-balance", qor(s.balance)); set("live-key", "Public"); set("live-left", qor(s.remaining)); set("live-refused", refusedText(s));
-    const note = ledger.querySelector<HTMLElement>("#live-left")?.previousElementSibling?.querySelector<HTMLElement>(".ledger-n");
+    const note = strip.querySelector<HTMLElement>("#live-left + .live-n");
     if (note) note.textContent = s.frozen ? "frozen: nothing can leave" : s.remaining === 0n ? `today’s ${qor(s.cap)} limit is used up` : `of a ${qor(s.cap)} daily limit`;
   });
-  const key = (cls: string, src: string, name: string, job: string) =>
-    h("div", { class: `hero-key ${cls}` }, h("img", { src, alt: "", width: 420, height: 250 }), h("p", { class: "hero-key-label" }, h("b", {}, name), job));
   return h("section", { class: "intro", "aria-labelledby": "intro-title" },
-    h("div", { class: "intro-grid" },
-      h("div", { class: "intro-copy" },
-        h("p", { class: "kicker" }, "A team treasury on QoreChain"),
-        h("h1", { id: "intro-title" }, "A treasury a stolen key can’t empty"),
-        h("p", { class: "intro-deck" }, "Your everyday key pays bills up to a daily limit. Anything bigger needs a second, quantum-safe key. If the everyday key is stolen, the thief gets the limit, not the treasury."),
-        h("div", { class: "intro-actions" },
-          h("a", { class: "example-link", href: "#rob" }, "Try to rob it", h("span", { "aria-hidden": "true" }, "↓")),
-          h("a", { class: "second-link", href: "#how" }, "How it works"))),
-      h("div", { class: "intro-visual" },
-        h("div", { class: "hero-keys", "aria-hidden": "true" },
-          key("everyday", "./engraved-everyday.svg", "Everyday key", "pays bills up to the limit"),
-          key("separate", "./engraved-separate.svg", "Quantum-safe key", "signs everything else")),
-        h("div", { class: "ledger-card" }, ledger,
-          h("p", { class: "ledger-foot" }, "Live from QoreChain’s Diana testnet · ML-DSA-87 checked by pqcVerify")))));
+    h("div", { class: "key-plate", "aria-hidden": "true" },
+      h("img", { class: "engraving everyday", src: "./engraved-everyday.svg", alt: "", width: 420, height: 250 }),
+      h("img", { class: "engraving separate", src: "./engraved-separate.svg", alt: "", width: 420, height: 250 })),
+    h("div", { class: "intro-copy" },
+      h("p", { class: "kicker" }, "A team treasury on QoreChain"),
+      h("h1", { id: "intro-title" }, "A treasury a stolen key can’t empty."),
+      h("p", { class: "intro-deck" }, "Your everyday key pays bills up to a daily limit. Anything bigger needs a second, quantum-safe key. If the everyday key is stolen, the thief gets the limit, not the treasury."),
+      h("div", { class: "intro-actions" },
+        h("a", { class: "example-link", href: "#rob" }, "Try to rob it", h("span", { "aria-hidden": "true" }, "↓")),
+        h("a", { class: "second-link", href: "#how" }, "How it works")),
+      h("small", {}, "Real transactions on QoreChain’s Diana testnet. No wallet needed to try.")),
+    strip,
+    h("p", { class: "intro-tech" }, "Quantum-safe signatures are ML-DSA-87, checked inside the contract by QoreChain’s pqcVerify precompile."));
 }
 
 export function howItWorks() {
   const step = (n: string, title: string, text: string, under: Child[]) =>
     h("li", { class: "how-card" }, h("span", { class: "how-n", "aria-hidden": "true" }, n), h("h3", {}, title), h("p", {}, text), tech(...under));
   return h("section", { id: "how", class: "how-section" },
-    sectionHeading("How it works", "Two keys and a freeze button. That is the whole idea"),
+    sectionHeading("How it works", "Two keys and a freeze button. That is the whole idea."),
     h("ol", { class: "how-grid" },
       step("1", "The everyday key pays bills", "Your normal wallet key. It can spend each coin, QOR or any token, up to a limit you set per day (or any period you pick). Above the limit it is refused.",
         ["A secp256k1 key. Each asset has its own cap per period; ", h("code", {}, "spend()"), " reverts with ", h("code", {}, "OverCap"), " above it."]),
@@ -65,7 +61,7 @@ export function howItWorks() {
 export function worstCase() {
   const row = (what: string, result: string, under: string) => h("tr", {}, h("th", { scope: "row" }, what), h("td", {}, result, h("span", { class: "tech-inline" }, under)));
   return h("section", { id: "worst-case", class: "worst-section" },
-    sectionHeading("The worst case, in plain numbers", "What a thief can do with each key, and what you can do back"),
+    sectionHeading("The worst case, in plain numbers", "What a thief can do with each key, and what you can do back."),
     h("div", { class: "tablewrap", tabindex: "0", role: "region", "aria-label": "Worst case for each situation" }, h("table", { class: "worst-table" },
       h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "If this happens"), h("th", { scope: "col" }, "This is the most you lose"))),
       h("tbody", {},
@@ -74,7 +70,7 @@ export function worstCase() {
         row("The thief tries to change the owner, the limit or the keys", "Nothing. Every one of those needs the quantum-safe key.", "setOwnerPQ, setCapPQ, addKeyPQ and the other *PQ functions revert with TooFewSignatures without ML-DSA-87 signatures."),
         row("Someone proves today’s wallet keys are broken", "Nothing from the everyday key. Its limit drops to zero everywhere.", "CanaryRegistry level 2."),
         row("You lose every quantum-safe key", "Everything above the daily limit can never move again. Keep a second key as a backup (1 of 2).", "There is no admin and no recovery path, on purpose: nobody else can move your funds either.")))),
-    h("p", { class: "note worst-note" }, "A balance smaller than the limit can be lost entirely, so choose the limit with care"));
+    h("p", { class: "note worst-note" }, "A balance smaller than the limit can be lost entirely; the limit is the point to choose with care."));
 }
 
 export function limits(repo: string) {

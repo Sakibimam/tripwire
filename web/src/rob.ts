@@ -116,7 +116,7 @@ export function robDemoSection() {
   const session = h("div", { class: "rob-log", "aria-live": "polite" });
 
   function renderLog() {
-    if (!sessionLog.length) return session.replaceChildren(h("p", { class: "note rob-empty" }, "Nothing yet. Pick an attempt: each one sends a real transaction from the published key, and the contract’s answer appears here."));
+    if (!sessionLog.length) return session.replaceChildren(h("p", { class: "note rob-empty" }, "Nothing yet. Pick an attempt above: each one sends a real transaction from the published key, and its result appears here."));
     session.replaceChildren(...sessionLog.map((entry) =>
       h("article", { class: "card rob-log-entry" }, h("h3", {}, entry.label), outcomeLine(entry))));
   }
@@ -258,15 +258,15 @@ export function robDemoSection() {
     statusBox,
     counter,
     budgetNotice,
-    h("div", { class: "rob-play" },
-      actionGrid,
-      h("div", { class: "rob-results" }, h("h3", { class: "rob-log-title" }, "Your attempts"), session)),
+    actionGrid,
+    h("h3", { class: "rob-log-title" }, "Your attempts"),
+    session,
     h("div", { class: "card rob-key-card" },
       h("h3", {}, "The stolen everyday key"),
       h("p", {}, "Prefer your own tools? Copy the key and attack the treasury from anywhere. Only this test treasury uses it."),
       h("code", { class: "rob-key" }, deployment.demoAccount.privateKey),
       h("div", { class: "row rob-copy-row" }, copyKey, copyStatus),
-      h("p", { class: "note" }, "Treasury ", link(`https://explore.qore.network/address/${deployment.treasury}`, deployment.treasury), " · in the explorer, choose Testnet")),
+      h("p", { class: "note" }, "Treasury ", link(`https://explore.qore.network/address/${deployment.treasury}`, deployment.treasury), " (in the explorer, choose Testnet).")),
     h("details", { class: "tech-details" }, h("summary", {}, "Under the hood"),
       h("p", {}, "The published key is a secp256k1 key and the treasury's owner. TripwireTreasury lets it call spend() only within a cap of 0.1 QOR per 86,400-second period (it reverts with OverCap above that). setOwnerPQ, setCapPQ and unfreezePQ need ML-DSA-87 signatures that the contract checks with QoreChain's pqcVerify precompile at 0x…0a01; with none supplied they revert with TooFewSignatures. The key's EVM window is scoped to this treasury, so a plain transfer is refused by the chain before inclusion."),
       h("p", {}, "The refusal count reads every transaction this key has sent from QoreChain's public tx_search index: a reverted EVM transaction from this key can only be the treasury refusing it. A GitHub Action reopens the key's window and lifts a freeze with the treasury's ML-DSA-87 key. Reverted transactions are on chain with a receipt; a refusal before inclusion has none."),
