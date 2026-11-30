@@ -35,9 +35,15 @@ const NATIVE: Hex = "0x0000000000000000000000000000000000000000";
 const DEAD: Hex = "0x000000000000000000000000000000000000dEaD";
 const REST = "https://api-testnet.qore.host";
 const RPC = "https://rpc-testnet.qore.host";
-const FEE = 110_000_000_000n;
+// The fee follows the chain: the base fee plus a quarter, never below the 110 gwei the
+// maintenance job budgets each attempt at. A fixed fee would fail once the base fee passed it.
+const FEE_FLOOR = 110_000_000_000n;
 const GAS = 150_000n;
-const GAS_BUDGET_UQOR = (GAS * FEE + 999_999_999_999n) / 1_000_000_000_000n;
+async function currentFee() {
+  try { const base = (await pub.getBlock()).baseFeePerGas ?? 0n; const fee = base + base / 4n; return fee > FEE_FLOOR ? fee : FEE_FLOOR; }
+  catch { return FEE_FLOOR; }
+}
+const gasBudgetUqor = (fee: bigint) => (GAS * fee + 999_999_999_999n) / 1_000_000_000_000n;
 const MAX_PAGES = 10;
 const BUDGET_NOTICE = "QoreChain is not taking new transactions from this key right now: its sending allowance is used up. It refills automatically. Your attempts below still ask the contract, and show you its answer.";
 const read = <T>(functionName: string, args: unknown[] = []) =>
@@ -149,7 +155,7 @@ export function robDemoSection() {
       const found = raw.found === true, live = raw.live === true;
       const blocks = n("remainingBlocks", "remaining_blocks"), txs = n("remainingTxs", "remaining_txs"), value = n("remainingValue", "remaining_value");
       windowBox.textContent = found ? `EVM window of the published key: ${blocks.toLocaleString()} blocks, ${txs.toLocaleString()} transactions and ${uqor(value.toString())} of value plus maximum fees left; targets: this treasury only.` : "EVM window of the published key: none open.";
-      budgetNotice.textContent = !found || !live || blocks === 0n || txs === 0n || value < GAS_BUDGET_UQOR ? BUDGET_NOTICE : "";
+      budgetNotice.textContent = !found || !live || blocks === 0n || txs === 0n || value < gasBudgetUqor(await currentFee()) ? BUDGET_NOTICE : "";
     } catch { windowBox.textContent = ""; }
   }
   const refreshAll = () => Promise.all([loadRobState(), refreshWindow()]);
@@ -168,7 +174,7 @@ export function robDemoSection() {
       const account = privateKeyToAccount(deployment.demoAccount.privateKey);
       const client = createWalletClient({ account, chain: diana, transport: http() });
       const hash = await client.sendTransaction({
-        to, ...(data ? { data } : {}), value, gas: GAS, maxFeePerGas: FEE, maxPriorityFeePerGas: 0n,
+        to, ...(data ? { data } : {}), value, gas: GAS, maxFeePerGas: await currentFee(), maxPriorityFeePerGas: 0n,
       });
       try {
         const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
@@ -250,7 +256,7 @@ export function robDemoSection() {
     card("Make yourself the owner", "Skip the limit and take over the treasury instead. Changing the owner needs the quantum-safe key.",
       runButton("Become the owner", () => attempt("Make myself the owner", deployment.treasury,
         encodeFunctionData({ abi: treasuryAbi, functionName: "setOwnerPQ", args: [deployment.demoAccount.address, emptyAuth()] })))),
-    card("Raise the limit", "Lift the daily limit to 1 QOR so you can take ten times more. Changing a limit needs the quantum-safe key too.",
+    card("Raise the limit", "Lift the daily limit to 1 QOR so you can take more. Changing a limit needs the quantum-safe key too.",
       runButton("Raise it to 1 QOR", () => attempt("Raise the daily limit to 1 QOR", deployment.treasury,
         encodeFunctionData({ abi: treasuryAbi, functionName: "setCapPQ", args: [NATIVE, parseEther("1"), parseEther("1"), emptyAuth()] })))),
     card("Freeze it", "Whoever holds the everyday key can freeze the treasury. That’s how an owner stops a theft fast. Then even small payments fail until the quantum-safe key lifts it, which our maintenance job does for this demo.",
@@ -275,7 +281,7 @@ export function robDemoSection() {
       h("div", { class: "row rob-copy-row" }, copyKey, copyStatus),
       h("p", { class: "note" }, "Treasury ", link(`https://explore.qore.network/address/${deployment.treasury}`, deployment.treasury), " (in the explorer, choose Testnet).")),
     h("details", { class: "tech-details" }, h("summary", {}, "Under the hood"),
-      h("p", {}, "The published key is a secp256k1 key and the treasury's owner. TripwireTreasury lets it call spend() only within a cap of 0.1 QOR per 86,400-second period (it reverts with OverCap above that). setOwnerPQ, setCapPQ and unfreezePQ need ML-DSA-87 signatures that the contract checks with QoreChain's pqcVerify precompile at 0x…0a01; with none supplied they revert with TooFewSignatures. The key's EVM window is scoped to this treasury, so a plain transfer is refused by the chain before inclusion."),
+      h("p", {}, `The published key is a secp256k1 key and the treasury's owner. TripwireTreasury lets it call spend() only within a cap of ${qor(BigInt(deployment.cap))} per ${deployment.period.toLocaleString("en")}-second period (it reverts with OverCap above that). setOwnerPQ, setCapPQ and unfreezePQ need ML-DSA-87 signatures that the contract checks with QoreChain's pqcVerify precompile at 0x…0a01; with none supplied they revert with TooFewSignatures. The key's EVM window is scoped to this treasury, so a plain transfer is refused by the chain before inclusion.`),
       h("p", {}, "The refusal count reads every transaction this key has sent from QoreChain's public tx_search index: a reverted EVM transaction from this key can only be the treasury refusing it. A GitHub Action reopens the key's window and lifts a freeze with the treasury's ML-DSA-87 key. Reverted transactions are on chain with a receipt; a refusal before inclusion has none."),
       windowBox,
       h("div", { class: "rob-refresh" }, runButton("Refresh the live numbers", async () => { await refreshAll(); }, "ghost"))));

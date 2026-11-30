@@ -14,6 +14,8 @@ import { treasuryReceiptCount, treasuryReceipts, treasurySection } from "./treas
 import { ownTreasury } from "./treasury-own";
 import { robDemoSection } from "./rob";
 import robRecord from "../../deployments/drain-demo.json";
+import treasuryRecord from "../../deployments/treasury.json";
+import treasuryFactoryRecord from "../../deployments/treasury-factory.json";
 
 const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
 const read = <T>(address: Hex, functionName: string, args: unknown[] = []) =>
@@ -420,8 +422,8 @@ const tools = h("details", { class: "proof-details", id: "tools" },
 
 const robProofs = Object.values((robRecord as { proofs?: Record<string, { status: string; hash?: string; reason?: string }> }).proofs ?? {}).filter((p) => p.hash).length;
 const contracts: [string, string][] = [
-  ["TripwireTreasury (the team treasury)", "0x8526b5e38e2118a62bbaeb49043c4357f7845c4a"],
-  ["TripwireTreasuryFactory", "0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0"],
+  ["TripwireTreasury (the team treasury)", treasuryRecord.TripwireTreasury.address],
+  ["TripwireTreasuryFactory", treasuryFactoryRecord.TripwireTreasuryFactory.address],
   ["Attack demo treasury", robRecord.treasury],
   ["CanaryRegistry (the tripwire)", addr.registry],
   ["TripwireVault (first version)", addr.vault],
@@ -432,7 +434,7 @@ function proofSection() {
   return h("section", { id: "proof", class: "proof-hub" },
     sectionHeading("Check every claim", "For judges and developers. Every claim on this page is a transaction on QoreChain’s Diana testnet, a test or open code. Here’s where to find each one."),
     h("div", { class: "grid proof-grid" },
-      check("126 automated tests", "Unit, fuzz and invariant tests in Foundry, including three suites that replay an outside reviewer’s attacks on the treasury.", link(`${REPO}/tree/main/test`, "Read the tests")),
+      check(`${__TEST_COUNT__} automated tests`, `Unit, fuzz and invariant tests in ${__TEST_SUITES__} Foundry suites, including three suites that replay an outside reviewer’s attacks on the treasury.`, link(`${REPO}/tree/main/test`, "Read the tests")),
       check(`${treasuryReceiptCount + proofSteps.length + robProofs} recorded receipts`, "Accepted and refused transactions for every rule on this page, each with an explorer link. Plus the live count from the attack demo.", h("a", { href: "#receipts" }, "See the receipts")),
       check("QoreChain features it uses", "ML-DSA-87 checked by the pqcVerify precompile inside the contract, post-quantum key registration, hybrid ML-DSA-87 transactions, EVM windows scoped to one contract, the QoreX wallet, and @qorechain/sdk, /evm and /pqc.", link(`${REPO}#readme`, "Read the README")),
       check("Security review", "A review of every contract and independent attack reviews, with a test for each finding. QoreChain’s two-stage QCAI audit reports go in docs/audit. No human auditor has reviewed it.", link(`${REPO}/blob/main/docs/AUDIT.md`, "Read the review"))),

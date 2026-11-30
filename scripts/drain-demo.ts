@@ -44,6 +44,11 @@ const NATIVE: Hex = "0x0000000000000000000000000000000000000000";
 const DEAD: Hex = "0x000000000000000000000000000000000000dEaD";
 const FEE = parseGwei("150");
 const DEMO_FEE = parseGwei("110");
+/** The base fee plus a quarter, never below DEMO_FEE: a fixed fee fails once the base fee passes it. */
+async function liveFee() {
+  try { const base = (await pub.getBlock()).baseFeePerGas ?? 0n; const fee = base + base / 4n; return fee > DEMO_FEE ? fee : DEMO_FEE; }
+  catch { return DEMO_FEE; }
+}
 const PAGE_GAS_BUDGET_UQOR = (150_000n * DEMO_FEE + 999_999_999_999n) / 1_000_000_000_000n;
 const UNFREEZE_GAS = 800_000n;
 const UNFREEZE_GAS_BUDGET_UQOR = (UNFREEZE_GAS * DEMO_FEE + 999_999_999_999n) / 1_000_000_000_000n;
@@ -551,7 +556,7 @@ async function maintain() {
     const signature = signDigest(key.secretKey, digest);
     const data = call("unfreezePQ", [ { deadline: dl, pubkeys: [publicKey], sigs: [signature] } ]);
     const tx = await createWalletClientFor(account).sendTransaction({
-      to: record.treasury, data, gas: UNFREEZE_GAS, maxFeePerGas: DEMO_FEE, maxPriorityFeePerGas: 0n,
+      to: record.treasury, data, gas: UNFREEZE_GAS, maxFeePerGas: await liveFee(), maxPriorityFeePerGas: 0n,
     });
     const receipt = await pub.waitForTransactionReceipt({ hash: tx, timeout: 120_000 });
     if (receipt.status !== "success" || await read<boolean>(record.treasury, "frozen")) throw new Error(`unfreeze failed: ${tx}`);
