@@ -1,33 +1,60 @@
 # Tripwire
 
-## Rob this treasury
+**A team treasury on QoreChain that a stolen key can't empty.**
 
-**Live demo:** https://tripwire-rosy.vercel.app/#rob
+Your everyday wallet key pays bills up to a daily limit. Anything bigger, and every change of
+control, needs a second, quantum-safe key (ML-DSA-87), which the contract checks on chain with
+QoreChain's `pqcVerify` precompile. If the everyday key is stolen, the thief gets the limit, not the
+treasury.
 
-Try the everyday key against an owner-funded Diana testnet treasury. The page uses a published
-demo key, a fixed burn-address destination and real transactions; see [the demo guide](docs/ROB_DEMO.md).
+- **Live site:** https://tripwire-rosy.vercel.app
+- **Rob this treasury:** https://tripwire-rosy.vercel.app/#rob — a real testnet treasury whose
+  everyday key is published. Try to drain it; the page counts every attempt the contract refuses.
+- Entry for [Build Before Q-Day](https://build.qorechain.io), Post-Quantum dApp track. Testnet only.
 
-**Limit what a compromised treasury key can spend.** For the treasury lead of a DAO or protocol holding funds on QoreChain: your ordinary (secp256k1) key keeps paying
-day-to-day bills inside a cap. Moving more, changing the owner or changing the key always needs
-your ML-DSA-87 key, checked by QoreChain's own `pqcVerify` precompile. Once a public proof that
-secp256k1 is broken is accepted on chain, the ordinary key drops to zero.
+## How it works
+
+| | In plain words | Under the hood |
+|---|---|---|
+| 1. Everyday key | Pays bills, up to a limit per coin per day (or any period you pick). | secp256k1 owner key; a cap per asset per period; `spend()` reverts with `OverCap` above it. |
+| 2. Quantum-safe key | Needed for anything bigger: large payments, new limits, a new owner, new keys, calls to other apps. | ML-DSA-87 (FIPS 204) signatures verified by the `pqcVerify` precompile (`0x…0a01`); M of N keys, threshold up to 16 signers. |
+| 3. Freeze button | The owner or a named guardian stops the everyday key at once; only the quantum-safe key lifts it. | `freeze()` / `unfreezePQ()`; `scripts/watch.ts` alerts on Telegram and can freeze as the guardian. |
+| The tripwire | If anyone proves on chain that today's wallet keys are broken, every Tripwire treasury's everyday key stops by itself. | `CanaryRegistry` watches a secp256k1 key nobody holds; a valid signature from it moves `level()` to 2 and the everyday cap to zero. Levels only go up; no admin, no oracle, no upgrade. |
 
 ## Worst case, in numbers
 
-In general: a compromise that stays quiet can take at most 2 × cap in one period, then 1 cap per
-period, until you move the rest with ML-DSA-87. A balance inside the cap can be lost entirely, and a
-larger one drains over successive periods if nobody acts. The numbers below are for the live vault's
-configuration, a **1 QOR cap and a 1-day period**. Windows start on the first spend after
-expiry, not at midnight. [Foundry rolling-period bound test](test/BoundedLoss.t.sol).
-
-| Scenario (live vault: 1 QOR cap, 1-day period) | Maximum ordinary-key loss / authority |
+| If this happens | The most you lose |
 |---|---|
-| Ordinary key compromised, no break proof accepted (quiet) | **2 QOR in any 24 hours**, then 1 QOR per day until you move the rest with ML-DSA-87; over n periods, at most (n+1) QOR |
-| Public break proof accepted on chain (level 2) | **0 QOR** from the ordinary key |
-| Owner, post-quantum key and caps | Attacker can change none at any level: owner/key changes need ML-DSA-87; caps and period are immutable |
-| Anything above the cap | Only an ML-DSA-87 signature |
+| The everyday key is stolen and nobody notices | 2 × the daily limit in the first day, then 1 limit a day, until you move the rest with the quantum-safe key. Over n periods, at most (n+1) limits. [Test](test/BoundedLoss.t.sol). |
+| You notice and press freeze | Nothing more. `freeze()` needs no quantum-safe key. |
+| The thief tries to change the owner, a limit or the keys | Nothing. Each needs ML-DSA-87 signatures (`TooFewSignatures` without them). |
+| A public proof that secp256k1 is broken lands on chain | Nothing from the everyday key: its limit is zero. |
+| You lose every quantum-safe key | Everything above the limit can never move again. Keep a second key (1 of 2) as a backup. There is no admin and no recovery path, on purpose. |
 
-**Tripwire does not detect or alert on a quiet break.** These are bounds, not early warning.
+A balance smaller than the limit can be lost entirely. **Tripwire does not detect a quiet theft;
+it bounds it.**
+
+## Rob this treasury
+
+The demo treasury `0xDA38F467Ac9d452E10E09536f819d56c9acc1abd` holds faucet QOR with a 0.1 QOR per
+day limit. Its everyday (owner) key is published on the page and in
+[`deployments/drain-demo.json`](deployments/drain-demo.json). Every spend from the page goes to the
+burn address. The contract, not the page, is what is under test: the key's EVM window admits only
+this treasury, the cap limits the everyday key, and owner or limit changes need ML-DSA-87. The page
+counts the key's reverted transactions from QoreChain's public `tx_search` index. Recorded refusals:
+`OverCap` (EVM `0x484c8ae8…5b59`, block 11001715) and `TooFewSignatures` (EVM `0xb78c8f1e…66c1`,
+block 11001719). Setup, proofs and maintenance: [docs/ROB_DEMO.md](docs/ROB_DEMO.md).
+
+## QoreChain features used
+
+| Feature | Where |
+|---|---|
+| `pqcVerify` precompile (ML-DSA-87 inside the contract) | `src/TripwireTreasury.sol`, `src/TripwireVault.sol`; checked live by `scripts/check-precompile.ts` |
+| PQC key registration with proof of possession | `scripts/window.ts register` |
+| Hybrid ML-DSA-87 native transactions | `scripts/window.ts`, `scripts/drain-demo.ts` (`@qorechain/sdk`) |
+| EVM windows, scoped to listed contracts | `QORE_WINDOW_TARGETS` in `scripts/window.ts`; record in [`deployments/window-scope.json`](deployments/window-scope.json) |
+| QoreX wallet (EIP-6963, `window.qorex.evm`) | `web/src/main.ts`, `web/src/treasury-own.ts`; walks in [docs/TREASURY_APP_RUN.md](docs/TREASURY_APP_RUN.md) |
+| `@qorechain/sdk`, `@qorechain/evm`, `@qorechain/pqc` | `package.json`, `web/package.json` |
 
 ## The two receipts that matter
 
@@ -178,7 +205,7 @@ Needs [Foundry](https://getfoundry.sh), Node 20+ and pnpm.
 
 ```sh
 git clone --recurse-submodules https://github.com/Sakibimam/tripwire && cd tripwire
-forge test                       # 62 tests: unit, fuzz, invariants
+forge test                       # 126 tests in 9 suites: unit, fuzz, invariants, attack replays
 
 cd web && npm install && npm run dev    # the web app, reading the live contracts
 ```

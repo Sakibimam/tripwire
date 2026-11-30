@@ -59,6 +59,6 @@ is done by the chain. Here is what the contracts rely on:
 
 ## Tests
 
-`forge test`: 122 tests in 9 suites, including fuzz tests and invariants.
+`forge test`: 126 tests in 9 suites, including fuzz tests and invariants.
 Foundry cannot run the real precompile, so the unit tests use a stand-in; the real one is exercised
 by `npx tsx scripts/check-precompile.ts` (prints PASS or FAIL against Diana) and by the 23 testnet transactions in [`PROOF.md`](PROOF.md); the treasury's are in [`TREASURY_PROOF.md`](TREASURY_PROOF.md).
