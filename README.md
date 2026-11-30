@@ -2,7 +2,7 @@
 
 ## Rob this treasury
 
-<!-- DEMO_URL -->
+**Live demo:** https://tripwire-rosy.vercel.app/#rob
 
 Try the everyday key against an owner-funded Diana testnet treasury. The page uses a published
 demo key, a fixed burn-address destination and real transactions; see [the demo guide](docs/ROB_DEMO.md).
