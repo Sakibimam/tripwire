@@ -132,3 +132,16 @@ A further review with a stand-in wallet led to four changes to the lock, not wal
   transaction leaves its approval unused and readable by anyone. The page reads the receipt, says
   the approval is still usable until it is voided or expires, and stays locked. The same holds for
   a post-quantum action the page sent itself that is refused on chain.
+
+The sixth walk, of that last change with QoreX on treasury `0x39d04737b0855fC5DC83C0F2c6B3432f963e9677`:
+a post-quantum payment that succeeded released the lock
+(`0xe99606cf62d9b88e3f1f7375a6cc83632b4e10050ffd3c2c133c9579e55058b8`), as did an everyday-key
+payment (`0x5c3847e8270fb39e1e52decf668fb7fddf655d5c704fddfdf3c757a8903eee6d`). A post-quantum
+payment that reverted on chain (`0x60f5b347ed1acb5d03943d2e30a32617bc9fc81f34c1dee04370d7e7f9dc5111`,
+status 0) kept the page locked with the "still usable until it is voided or expires" notice, and
+the void after it (`0xa56f891caecfee9ab6c588ed76837dda5213c011ff13efd9fd39ba1c2f45efcc`) released
+it. One finding: when QoreX had locked itself after idling, pressing "Void it" or "Stop waiting"
+was reported as "Cancelled: the wallet's account or network changed". A wallet that names no
+account is now reported as that: the page says QoreX has probably locked itself, that it may or
+may not have taken the request, and to unlock and check it. What stays locked is unchanged. This
+new wording has not been walked with QoreX.

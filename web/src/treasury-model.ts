@@ -154,6 +154,13 @@ export const cancelText = (walletHasRequest: boolean) => walletHasRequest
   ? "Cancelled: the wallet's account or network changed while the wallet was waiting for your approval. If a QoreX window for this request is still open, reject or close it there: it was made for the previous account, and approving it would still carry out the action."
   : "Cancelled: the wallet's account or network changed while this was in progress. Nothing was sent. Check the page, which now shows the account connected, and start again.";
 
+/**
+ * What the page says when the wallet stops naming any account while it holds a request. QoreX does this when it locks itself
+ * after idling, which is not an account switch, so the page does not call it one.
+ */
+export const lockedText = (label: string) =>
+  `${label}: the wallet stopped naming an account, which is what QoreX does when it has locked itself (leaving the Diana network looks the same). It may or may not have taken this request. Unlock QoreX and reconnect; if it then shows this request, approving it there still carries out the action, so reject it unless you want it sent. If it shows none, press the button again.`;
+
 /** What the page says when the wallet answers with a rejection. The wallet's word is all the page has, so it says no more than that. */
 export const rejectedText = (label: string) =>
   `${label}: the wallet answered that the request was rejected, and this page sent nothing. If a wallet window for it is still open, reject or close it there: approving it would still carry out the action.`;

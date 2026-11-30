@@ -1,7 +1,13 @@
 # Security review
 
 Scope: `src/CanaryRegistry.sol`, `src/DrillCurve.sol`, `src/TripwireVault.sol`, `src/TripwireFactory.sol`,
+`src/TripwireTreasury.sol`, `src/TripwireTreasuryFactory.sol`, `src/ITripwire.sol`,
 `src/examples/CanaryPausedBridge.sol`.
+
+The findings table below is from the review of the vault contracts. The treasury contracts
+(`TripwireTreasury`, `TripwireTreasuryFactory`) were added afterwards and had their own attack
+review, listed in the status table; its fixes are tested in `test/TreasuryAttack*.t.sol`. Both QCAI
+stages cover the treasury contracts as well as the vault.
 
 ## Status
 
@@ -9,6 +15,7 @@ Scope: `src/CanaryRegistry.sol`, `src/DrillCurve.sol`, `src/TripwireVault.sol`, 
 |---|---|---|
 | Manual review of every contract, with a test per finding | 2026-11-22 | done, table below |
 | Independent attack review (fork tests against the live deployment) | 2026-11-22 | done, findings 3, 5, 8 and 9 below; no way found for a stranger to move funds or pass the post-quantum check |
+| Independent attack review of the treasury contracts | 2026-11-23 | done, three rounds: the post-quantum key is bound at creation, the creation signature is bound to every setting, and the factory makes a production treasury only on its fixed canonical registry |
 | QCAI audit, stage 1 (Ethereum / EVM-Solidity setting) | | **not run yet**: each run costs 150 QOR from a dashboard wallet |
 | QCAI audit, stage 2 (same setting, final contracts) | | **not run yet** |
 
@@ -52,6 +59,6 @@ is done by the chain. Here is what the contracts rely on:
 
 ## Tests
 
-`forge test`: 62 tests in 3 suites, including fuzz tests and 5 invariants (64 runs, 4,096 calls).
+`forge test`: 122 tests in 9 suites, including fuzz tests and invariants.
 Foundry cannot run the real precompile, so the unit tests use a stand-in; the real one is exercised
-by `npx tsx scripts/check-precompile.ts` (prints PASS or FAIL against Diana) and by the 23 testnet transactions in [`PROOF.md`](PROOF.md).
+by `npx tsx scripts/check-precompile.ts` (prints PASS or FAIL against Diana) and by the 23 testnet transactions in [`PROOF.md`](PROOF.md); the treasury's are in [`TREASURY_PROOF.md`](TREASURY_PROOF.md).

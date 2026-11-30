@@ -6,7 +6,7 @@ import deployed from "../../deployments/treasury-factory.json";
 import record from "../../deployments/treasury.json";
 import { addr, addrUrl, diana, nativeHash, pub, qor, txUrl } from "./chain";
 import { h, link, sectionHeading, type Child } from "./dom";
-import { assetLabel, baseUnits, callData, describeCall, cancelText, rejectedText, openState, storeLock, readLock, cappedDeadline, walletBusy, loadedElsewhere, type OpenRequest, isCurrent, isPendingKey, keepOpen, requireReadBack, type PendingKey, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
+import { assetLabel, baseUnits, callData, describeCall, cancelText, lockedText, rejectedText, openState, storeLock, readLock, cappedDeadline, walletBusy, loadedElsewhere, type OpenRequest, isCurrent, isPendingKey, keepOpen, requireReadBack, type PendingKey, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, showAmount, type Asset, type View } from "./treasury-model";
 import { amount, configuration } from "./vault-model";
 
 const factory = deployed.TripwireTreasuryFactory.address as Hex;
@@ -406,21 +406,25 @@ export function ownTreasury(getWallet: () => { account?: Hex; provider?: EIP1193
     stillLive(); // last check before the wallet opens; nothing is awaited between here and the request
     // From here the wallet has the request. If the account or network changes, the page stops at once and says why,
     // whatever the wallet then answers: some wallets answer a switch with a rejection and leave their window open.
-    const switched = new Promise<never>((_, reject) => { cancelWaiting = () => reject(new StillOpen(cancelText(true))); });
+    const switched = new Promise<never>((_, reject) => { cancelWaiting = () => reject(new StillOpen(getWallet().account ? cancelText(true) : lockedText(label))); });
     switched.catch(() => {});
     const sending = wallet.sendTransaction({ to, data, value, gas }).catch(async (e) => {
       if (over) throw e; // the action already ended, by a cancel or by the transaction being seen on chain
       // A wallet can answer an account switch with a rejection before it tells the page about the switch, so ask it.
+      // A wallet that names no account at all has locked itself or left Diana: that is said as what it is, not as a switch.
       const changed = async () => {
         const live = await (getWallet().provider as { request?: (a: { method: string }) => Promise<readonly Hex[]> } | undefined)?.request?.({ method: "eth_accounts" }).catch(() => undefined);
-        return (began && !isCurrent(began, now())) || (live && live[0]?.toLowerCase() !== account.toLowerCase());
+        if (!getWallet().account || (live && !live.length)) return lockedText(label);
+        return (began && !isCurrent(began, now())) || (live && live[0]?.toLowerCase() !== account.toLowerCase()) ? cancelText(true) : undefined;
       };
-      if (await changed()) throw new StillOpen(cancelText(true));
+      const first = await changed();
+      if (first) throw new StillOpen(first);
       if (rejected(e)) {
         // The switch can be reported a moment after the rejection it caused, so give it that moment before taking the wallet's word.
         await new Promise((r) => setTimeout(r, 1500));
         if (over) throw e;
-        if (await changed()) throw new StillOpen(cancelText(true));
+        const late = await changed();
+        if (late) throw new StillOpen(late);
         throw new Error(rejectedText(label));
       }
       if (/authori[sz]ation window|insufficient funds/i.test(e instanceof Error ? `${e.message} ${(e as { details?: string }).details ?? ""}` : "")) throw e;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NATIVE, cancelText, rejectedText, openState, storeLock, readLock, cappedDeadline, walletBusy, loadedElsewhere, type OpenRequest, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, isPendingKey, keepOpen, requireReadBack, type Asset, type PendingKey } from "./src/treasury-model";
+import { NATIVE, cancelText, lockedText, rejectedText, openState, storeLock, readLock, cappedDeadline, walletBusy, loadedElsewhere, type OpenRequest, assetLabel, baseUnits, callData, describeCall, isCurrent, resolveCall, knownDecimals, paymentDetail, readAssets, requireKeysRemain, requireOwner, isPendingKey, keepOpen, requireReadBack, type Asset, type PendingKey } from "./src/treasury-model";
 
 const A = "0x1111111111111111111111111111111111111111" as const, B = "0x2222222222222222222222222222222222222222" as const, T = "0x3333333333333333333333333333333333333333" as const;
 const k1 = `0x${"01".repeat(32)}` as const, k2 = `0x${"02".repeat(32)}` as const;
@@ -158,4 +158,11 @@ test("a kept lock is read back whole, deposits included, and one out of range is
   assert.equal(walletBusy([-32002], ""), true);
   assert.equal(walletBusy([undefined], "Request of type 'eth_sendTransaction' already pending"), true);
   assert.equal(walletBusy([], "An unknown RPC error occurred."), false);
+});
+
+test("a wallet that locked itself is not reported as an account switch", () => {
+  assert.match(lockedText("Void"), /^Void: the wallet stopped naming an account/);
+  assert.match(lockedText("Void"), /may or may not have taken this request/);
+  assert.match(lockedText("Void"), /approving it there still carries out the action/);
+  assert.doesNotMatch(lockedText("Void"), /Cancelled|account or network changed/);
 });
