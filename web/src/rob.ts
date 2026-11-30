@@ -116,7 +116,7 @@ export function robDemoSection() {
   const session = h("div", { class: "rob-log", "aria-live": "polite" });
 
   function renderLog() {
-    if (!sessionLog.length) return session.replaceChildren(h("p", { class: "note rob-empty" }, "Nothing yet. Pick an attempt above: each one sends a real transaction from the published key, and its result appears here."));
+    if (!sessionLog.length) return session.replaceChildren(h("p", { class: "note rob-empty" }, "No attempts yet. Pick one above: it sends a real transaction from the stolen key, and the contract’s answer shows up here and on the card."));
     session.replaceChildren(...sessionLog.map((entry) =>
       h("article", { class: "card rob-log-entry" }, h("h3", {}, entry.label), outcomeLine(entry))));
   }
@@ -135,7 +135,7 @@ export function robDemoSection() {
       stat("Left today", qor(s.remaining), s.remaining === 0n ? "the limit is used up for now" : "the most a thief can take now"),
       stat("Frozen", s.frozen ? "Yes" : "No", s.frozen ? "only the quantum-safe key can unfreeze" : s.level >= 2 ? "alarm tripped: everyday key stopped" : "")));
     counter.replaceChildren(s.tally
-      ? h("span", {}, h("b", {}, refusedText(s)), " theft attempts refused by the contract so far, each one a failed transaction on chain",
+      ? h("span", {}, h("b", {}, refusedText(s)), " theft attempts stopped by the contract so far. Each one is a failed transaction you can open on chain",
         s.tally.latestRefusal ? h("span", {}, " · ", link(txUrl(s.tally.latestRefusal.nativeHash), "latest refusal receipt")) : null)
       : "The count of refused attempts could not be read right now.");
   });
@@ -154,7 +154,10 @@ export function robDemoSection() {
   }
   const refreshAll = () => Promise.all([loadRobState(), refreshWindow()]);
 
+  let activeOut: HTMLElement | undefined;
   async function attempt(label: string, to: Hex, data?: Hex, value = 0n, refusalAction: "elsewhere" | "treasury" = "treasury") {
+    const out = activeOut;
+    out?.replaceChildren(h("p", { class: "note" }, "Sending a real transaction from the stolen key and waiting for the contract’s answer…"));
     let simulationError: unknown;
     if (data) {
       try { await pub.call({ account: deployment.demoAccount.address, to, data, value }); }
@@ -189,10 +192,12 @@ export function robDemoSection() {
     sessionLog.unshift(entry);
     sessionLog.splice(8);
     renderLog();
+    out?.replaceChildren(outcomeLine(entry));
     const hash = "hash" in outcome ? outcome.hash : undefined;
     if (hash && outcome.type !== "pending") {
       entry.receipt = (await nativeHash(hash)) ?? undefined;
       renderLog();
+      out?.replaceChildren(outcomeLine(entry));
     }
     await refreshAll();
   }
@@ -206,6 +211,7 @@ export function robDemoSection() {
       const button = event.currentTarget as HTMLButtonElement;
       if (button.getAttribute("aria-disabled") === "true") return;
       button.setAttribute("aria-disabled", "true");
+      activeOut = button.closest(".card")?.querySelector<HTMLElement>(".rob-card-result") ?? undefined;
       const text = button.textContent;
       button.textContent = "Sending…";
       try { await action(); }
@@ -220,9 +226,10 @@ export function robDemoSection() {
     } catch { copyStatus.textContent = "This browser blocked the clipboard. Select the key above and copy it."; }
   } }, "Copy the key");
 
-  const card = (title: string, text: string, ...rest: Child[]) => h("div", { class: "card" }, h("h3", {}, title), h("p", {}, text), ...rest);
+  const card = (title: string, text: string, ...rest: Child[]) => h("div", { class: "card" }, h("h3", {}, title), h("p", {}, text), ...rest,
+    h("div", { class: "rob-card-result", role: "status", "aria-live": "polite" }));
   const actionGrid = h("div", { class: "grid rob-actions" },
-    card("Take a little", "Inside the daily limit, this can work, which is the point: the thief gets the limit and no more. Once today's limit is used, the contract refuses it.",
+    card("Take a little", "This one can work, and that’s the point: a thief gets the daily limit and not a coin more. Once today’s limit is gone, it’s refused too.",
       h("label", { for: "rob-amount" }, "Amount in QOR"), amount,
       runButton("Take it", async () => {
         const text = amount.value.trim();
@@ -234,27 +241,27 @@ export function robDemoSection() {
         await attempt(`Take ${text} QOR`, deployment.treasury,
           encodeFunctionData({ abi: treasuryAbi, functionName: "spend", args: [NATIVE, DEAD, parseEther(text)] }));
       })),
-    card("Take everything", "Ask for the whole balance with the stolen key. More than the daily limit needs the quantum-safe key, which you don't have.",
+    card("Take everything", "Grab the whole balance with the stolen key. Anything over the daily limit needs the quantum-safe key, and you don’t have it.",
       runButton("Take everything", async () => {
         const balance = await pub.getBalance({ address: deployment.treasury });
         await attempt(balance ? `Take all ${qor(balance)}` : "Take everything", deployment.treasury,
           encodeFunctionData({ abi: treasuryAbi, functionName: "spend", args: [NATIVE, DEAD, balance] }));
       })),
-    card("Make yourself the owner", "Try to take control of the treasury. Changing the owner needs the quantum-safe key.",
+    card("Make yourself the owner", "Skip the limit and take over the treasury instead. Changing the owner needs the quantum-safe key.",
       runButton("Become the owner", () => attempt("Make myself the owner", deployment.treasury,
         encodeFunctionData({ abi: treasuryAbi, functionName: "setOwnerPQ", args: [deployment.demoAccount.address, emptyAuth()] })))),
-    card("Raise the limit", "Try to lift the daily limit to 1 QOR so you can take more. Changing a limit needs the quantum-safe key too.",
+    card("Raise the limit", "Lift the daily limit to 1 QOR so you can take ten times more. Changing a limit needs the quantum-safe key too.",
       runButton("Raise it to 1 QOR", () => attempt("Raise the daily limit to 1 QOR", deployment.treasury,
         encodeFunctionData({ abi: treasuryAbi, functionName: "setCapPQ", args: [NATIVE, parseEther("1"), parseEther("1"), emptyAuth()] })))),
     card("Freeze it", "The everyday key can freeze the treasury, so an owner who spots a theft can stop it at once. After that even small payments are refused until the quantum-safe key unfreezes it; our maintenance job does that automatically.",
       runButton("Freeze it", () => attempt("Freeze the treasury", deployment.treasury, encodeFunctionData({ abi: treasuryAbi, functionName: "freeze" })))),
-    card("Send the key's own coins elsewhere", "Skip the treasury and move the stolen account's own QOR. QoreChain itself blocks this: the key may only send to this treasury.",
+    card("Move the key’s own coins", "Forget the treasury and drain the stolen account itself. QoreChain blocks it before any contract runs: this key may only talk to this treasury.",
       runButton("Send 0.01 QOR away", () => attempt("Send 0.01 QOR to another address", DEAD, undefined, parseEther("0.01"), "elsewhere"))));
 
   renderLog();
   void refreshAll();
   return h("section", { id: "rob", class: "rob-section" },
-    sectionHeading("Rob this treasury", "This is a real treasury on QoreChain's testnet, and we published its everyday key right here. You are the thief. Try anything below; the contract decides. Whatever gets through goes to a burn address, so nobody profits, and the coins are free test coins."),
+    sectionHeading("Rob this treasury", "A live treasury on QoreChain’s testnet, with its everyday key in plain sight. You’re the thief: take everything, make yourself the owner, raise the limit. Every attempt is a real transaction and the contract has the final word. Anything that gets through goes to a burn address, so nobody profits."),
     statusBox,
     counter,
     budgetNotice,
@@ -263,7 +270,7 @@ export function robDemoSection() {
     session,
     h("div", { class: "card rob-key-card" },
       h("h3", {}, "The stolen everyday key"),
-      h("p", {}, "Prefer your own tools? Copy the key and attack the treasury from anywhere. Only this test treasury uses it."),
+      h("p", {}, "Rather use your own tools? Copy the key and attack from anywhere: a script, a wallet, a block explorer. Only this test treasury uses it."),
       h("code", { class: "rob-key" }, deployment.demoAccount.privateKey),
       h("div", { class: "row rob-copy-row" }, copyKey, copyStatus),
       h("p", { class: "note" }, "Treasury ", link(`https://explore.qore.network/address/${deployment.treasury}`, deployment.treasury), " (in the explorer, choose Testnet).")),

@@ -387,3 +387,6 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
 .intro-copy { max-width: 760px; }
 .intro h1 { max-width: 9em; }
 @media (max-width: 700px) { .intro h1 { font-size: clamp(36px, 14.5vw, 72px); } }
+.rob-card-result { width: 100%; }
+.rob-card-result:not(:empty) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.rob-card-result .note { margin: 0; }

@@ -11,10 +11,10 @@ export function introduction() {
   const fig = (label: string, id: string, note: string) =>
     h("div", { class: "live-fig" }, h("span", { class: "live-k" }, label), h("b", { id, class: "live-v" }, "…"), h("span", { class: "live-n" }, note));
   const strip = h("div", { class: "live-strip", role: "status", "aria-live": "polite", "aria-label": "Live from the testnet" },
-    fig("In the treasury now", "live-balance", "real testnet coins"),
-    fig("Its everyday key", "live-key", "published below"),
+    fig("In the treasury right now", "live-balance", "real testnet QOR"),
+    fig("Its everyday key", "live-key", "published below, take it"),
     fig("Most a thief can take today", "live-left", "the daily limit"),
-    fig("Theft attempts refused", "live-refused", "by the contract, on chain"));
+    fig("Theft attempts stopped", "live-refused", "by the contract, on chain"));
   onRobState((s) => {
     const set = (id: string, text: string) => { const el = strip.querySelector<HTMLElement>(`#${id}`); if (el) el.textContent = text; };
     if (s instanceof Error) { strip.dataset.state = "error"; set("live-balance", "–"); set("live-left", "–"); set("live-refused", "–"); set("live-key", "Public"); return; }
@@ -29,12 +29,12 @@ export function introduction() {
       h("img", { class: "engraving separate", src: "./engraved-separate.svg", alt: "", width: 420, height: 250 })),
     h("div", { class: "intro-copy" },
       h("p", { class: "kicker" }, "A team treasury on QoreChain"),
-      h("h1", { id: "intro-title" }, "A treasury a stolen key can’t empty."),
-      h("p", { class: "intro-deck" }, "Your everyday key pays bills up to a daily limit. Anything bigger needs a second, quantum-safe key. If the everyday key is stolen, the thief gets the limit, not the treasury."),
+      h("h1", { id: "intro-title" }, "A treasury a stolen key can’t empty"),
+      h("p", { class: "intro-deck" }, "Keep paying bills with the wallet key you already use. Anything over your daily limit needs a second, quantum-safe key. So if that key is ever stolen, the thief gets one day’s limit, never the treasury."),
       h("div", { class: "intro-actions" },
         h("a", { class: "example-link", href: "#rob" }, "Try to rob it", h("span", { "aria-hidden": "true" }, "↓")),
-        h("a", { class: "second-link", href: "#how" }, "How it works")),
-      h("small", {}, "Real transactions on QoreChain’s Diana testnet. No wallet needed to try.")),
+        h("a", { class: "second-link", href: "#how" }, "See how it works")),
+      h("small", {}, "The key is public and the coins are real testnet QOR. No wallet needed.")),
     strip,
     h("p", { class: "intro-tech" }, "Quantum-safe signatures are ML-DSA-87, checked inside the contract by QoreChain’s pqcVerify precompile."));
 }
@@ -43,17 +43,17 @@ export function howItWorks() {
   const step = (n: string, title: string, text: string, under: Child[]) =>
     h("li", { class: "how-card" }, h("span", { class: "how-n", "aria-hidden": "true" }, n), h("h3", {}, title), h("p", {}, text), tech(...under));
   return h("section", { id: "how", class: "how-section" },
-    sectionHeading("How it works", "Two keys and a freeze button. That is the whole idea."),
+    sectionHeading("How it works", "Two keys and a freeze button. That’s the whole system, and the contract enforces every rule."),
     h("ol", { class: "how-grid" },
-      step("1", "The everyday key pays bills", "Your normal wallet key. It can spend each coin, QOR or any token, up to a limit you set per day (or any period you pick). Above the limit it is refused.",
+      step("1", "Your everyday key keeps paying bills", "Your team keeps using the wallet key it already has. Each coin, QOR or any token, gets its own limit per day (or any period you pick). Anything above it is refused.",
         ["A secp256k1 key. Each asset has its own cap per period; ", h("code", {}, "spend()"), " reverts with ", h("code", {}, "OverCap"), " above it."]),
-      step("2", "The quantum-safe key does everything else", "Bigger payments, a new limit, a new owner, new keys, calls to other apps: all need this second key, also called the post-quantum key. It uses a signature built to resist quantum computers.",
+      step("2", "A quantum-safe key guards everything else", "Big payments, a new limit, a new owner, new keys, calls to other apps: all of it needs this second key, also called the post-quantum key. Its signature is built to resist quantum computers.",
         ["ML-DSA-87 (NIST FIPS 204), verified on chain by QoreChain’s ", h("code", {}, "pqcVerify"), " precompile. Several keys with an M-of-N threshold (up to 16 signers), so a second key can be a backup."]),
-      step("3", "A freeze button stops it now", "The owner, or a guardian you name, can freeze the everyday key at once. Only the quantum-safe key can unfreeze it.",
+      step("3", "One button stops a theft", "Spot something wrong? You, or a guardian you name, freeze the everyday key in one transaction. Only the quantum-safe key can unfreeze it.",
         [h("code", {}, "freeze()"), " by owner or guardian; ", h("code", {}, "unfreezePQ()"), " needs ML-DSA-87. A watcher script can alert on Telegram and freeze as the guardian."])),
     h("div", { class: "tripwire-card" },
-      h("h3", {}, "And the tripwire"),
-      h("p", {}, "A public test key is watched that nobody holds. If anyone ever signs with it, that is public proof that today’s wallet keys can be broken, for example by a quantum computer. The moment that proof lands on chain, the everyday key of every Tripwire treasury stops by itself, and only the quantum-safe key can move money."),
+      h("h3", {}, "And the tripwire: an alarm for the day wallet keys break"),
+      h("p", {}, "Tripwire watches a public key that nobody holds. A signature from it can only mean one thing: today’s wallet keys can be broken, for example by a quantum computer. The moment that proof lands on chain, every Tripwire treasury switches off its everyday key by itself, and only the quantum-safe key can move money. No one has to wake up and react."),
       tech("CanaryRegistry holds a secp256k1 public key derived from a published phrase (", h("code", {}, "verifyDerivation()"), " re-checks it on chain). ",
         h("code", {}, "proveSecp256k1Break()"), " moves ", h("code", {}, "level()"), " to 2, and every treasury reading it drops the everyday cap to zero. Levels only go up; there is no admin.")));
 }
@@ -61,7 +61,7 @@ export function howItWorks() {
 export function worstCase() {
   const row = (what: string, result: string, under: string) => h("tr", {}, h("th", { scope: "row" }, what), h("td", {}, result, h("span", { class: "tech-inline" }, under)));
   return h("section", { id: "worst-case", class: "worst-section" },
-    sectionHeading("The worst case, in plain numbers", "What a thief can do with each key, and what you can do back."),
+    sectionHeading("The worst case, in plain numbers", "Every way it can go wrong, and the most each one can cost you"),
     h("div", { class: "tablewrap", tabindex: "0", role: "region", "aria-label": "Worst case for each situation" }, h("table", { class: "worst-table" },
       h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "If this happens"), h("th", { scope: "col" }, "This is the most you lose"))),
       h("tbody", {},
@@ -70,13 +70,13 @@ export function worstCase() {
         row("The thief tries to change the owner, the limit or the keys", "Nothing. Every one of those needs the quantum-safe key.", "setOwnerPQ, setCapPQ, addKeyPQ and the other *PQ functions revert with TooFewSignatures without ML-DSA-87 signatures."),
         row("Someone proves today’s wallet keys are broken", "Nothing from the everyday key. Its limit drops to zero everywhere.", "CanaryRegistry level 2."),
         row("You lose every quantum-safe key", "Everything above the daily limit can never move again. Keep a second key as a backup (1 of 2).", "There is no admin and no recovery path, on purpose: nobody else can move your funds either.")))),
-    h("p", { class: "note worst-note" }, "A balance smaller than the limit can be lost entirely; the limit is the point to choose with care."));
+    h("p", { class: "note worst-note" }, "Pick the limit like a petty-cash float: enough for a day of bills, small enough to lose. A balance below the limit can be taken in full."));
 }
 
 export function limits(repo: string) {
   const item = (title: string, text: string) => h("li", {}, h("b", {}, title), " ", text);
   return h("section", { id: "limits", class: "limits-section" },
-    sectionHeading("What Tripwire doesn’t do"),
+    sectionHeading("What Tripwire doesn’t do", "Straight answers, so you know exactly what you’re relying on"),
     h("ul", { class: "limits-list" },
       item("It doesn’t spot a quiet theft.", "It limits what a stolen key can take. The watcher script can alert you, but only while someone keeps it running."),
       item("It can’t bring back lost keys.", "If every quantum-safe key is gone, the funds above the limit stay locked forever."),

@@ -430,7 +430,7 @@ const contracts: [string, string][] = [
 function proofSection() {
   const check = (title: string, text: string, ...more: Child[]) => h("div", { class: "card" }, h("h3", {}, title), h("p", {}, text), ...more);
   return h("section", { id: "proof", class: "proof-hub" },
-    sectionHeading("For judges and developers: check every claim", "Everything on this page is a real transaction on QoreChain’s Diana testnet, an automated test or open code. Here is where to check each one."),
+    sectionHeading("For judges and developers: check every claim", "Don’t take our word for it. Every claim on this page is a real transaction on QoreChain’s Diana testnet, an automated test or open code. Here’s where to check each one."),
     h("div", { class: "grid proof-grid" },
       check("126 automated tests", "Unit, fuzz and invariant tests in Foundry, including three suites that replay an outside reviewer’s attacks on the treasury.", link(`${REPO}/tree/main/test`, "Read the tests")),
       check(`${treasuryReceiptCount + proofSteps.length + robProofs} recorded receipts`, "Accepted and refused transactions for every rule on this page, each with an explorer link. Plus the live count from Rob this treasury.", h("a", { href: "#receipts" }, "See the receipts")),
