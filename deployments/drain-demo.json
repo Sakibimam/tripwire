@@ -1,0 +1,129 @@
+{
+  "chainId": 9800,
+  "demoAccount": {
+    "address": "0x6f74198cDCAD98a9d0bD1716aD1080Fd5F60f533",
+    "qor1": "qor1da6pnrxu4kv2n59azut26yyql40kpafntr227c",
+    "privateKey": "0x1eca1b89c0691b5fa71b4129de6a9e47000992e1af71a0c2a258deac71a15c8e"
+  },
+  "treasury": "0xDA38F467Ac9d452E10E09536f819d56c9acc1abd",
+  "cap": "100000000000000000",
+  "period": 86400,
+  "guardian": "0x326d18aA814546447f66fDaDce9013Ca3034aE50",
+  "transactions": {
+    "initialFunding": {
+      "nativeTx": "C1B40E20C494B555DBC99C59A8626D56AD226A10BB737AC6E4AB338C10C2D589",
+      "code": 0
+    },
+    "registration": {
+      "output": "registered: 475CC8A600CFFAEA49622A3FCE964D1F32E5B797B7059D830134B161DCF8866A",
+      "nativeTx": "475CC8A600CFFAEA49622A3FCE964D1F32E5B797B7059D830134B161DCF8866A"
+    },
+    "nativeSafetyCheck": {
+      "status": "refused before inclusion",
+      "reason": "Broadcasting transaction failed with code 20 (codespace: pqc). Log: account qor1da6pnrxu4kv2n59azut26yyql40kpafntr227c has a registered PQC key and must include the hybrid signature extension (hybrid mode: required): hybrid PQC signature required"
+    },
+    "deployerFactoryWindow": {
+      "nativeTx": "E82D8736885F2D63D4FBA68F446D2FA9847FE5CDFE0496C73E9E3B3220E96A3B",
+      "output": "opened: E82D8736885F2D63D4FBA68F446D2FA9847FE5CDFE0496C73E9E3B3220E96A3B\nwindow: 17280 blocks, 1 txs, 4000000 uqor (value plus fees)\ntargets: 0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0\nOpening advanced the account's nonce; deploy now."
+    },
+    "creationFunding": {
+      "nativeTx": "8FF5F3A904839B0A993EECC1103745769F29AA7C1682625AC579BDBE037C5E41",
+      "code": 0
+    },
+    "demoFactoryWindow": {
+      "nativeTx": "9B253683FB87D2667ECE97DCFAD2B47C0DD52E8D0742241FCEAC14C8C646D257",
+      "output": "opened: 9B253683FB87D2667ECE97DCFAD2B47C0DD52E8D0742241FCEAC14C8C646D257\nwindow: 17280 blocks, 1 txs, 4000000 uqor (value plus fees)\ntargets: 0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0\nOpening advanced the account's nonce; deploy now."
+    },
+    "treasuryCreation": {
+      "evmTx": "0xd22f43eebd6a6372b8196a30a50a148ad7ad4a742bf80eb540b962b0bb2e1923",
+      "nativeTx": "9FDC9D78929DA682771D0FE2FA7A9403C648E08DB79FBCCD4B90DE2D1CC5E4A5",
+      "block": 11001681,
+      "deposit": "2 QOR"
+    },
+    "demoGuardianWindow": {
+      "nativeTx": "CABC0356B3AF0F43C628E1AF7AC9D7A7FD370D1108CDB75A22714197EE95E4FE",
+      "output": "opened: CABC0356B3AF0F43C628E1AF7AC9D7A7FD370D1108CDB75A22714197EE95E4FE\nwindow: 500 blocks, 1 txs, 1000000 uqor (value plus fees)\ntargets: 0xDA38F467Ac9d452E10E09536f819d56c9acc1abd\nOpening advanced the account's nonce; deploy now."
+    },
+    "guardian": {
+      "evmTx": "0xc597149d0d84b864e7f47e7c1520bbe69483ac7e9a1defbc4645ec0a98e6a39c",
+      "nativeTx": "FDB221EC2D3B84DD2531598F2AC77CE075970E8AC97F1397BCB11CBBC51EF7D0",
+      "block": 11001693
+    },
+    "gasFunding": {
+      "nativeTx": "E2D6C63C115129DE39F38A25E512084BF2115E3F8E1AC4F80C43516332FB3940",
+      "code": 0
+    },
+    "demoWindow": {
+      "nativeTx": "21AC444556475521D6CF4743F9C266A519396F59DB1F401C73242B2C8AF2CBDB",
+      "output": "opened: 21AC444556475521D6CF4743F9C266A519396F59DB1F401C73242B2C8AF2CBDB\nwindow: 17280 blocks, 200 txs, 300000 uqor (value plus fees)\ntargets: 0xDA38F467Ac9d452E10E09536f819d56c9acc1abd\nOpening advanced the account's nonce; deploy now."
+    },
+    "proofSpend": {
+      "status": "accepted",
+      "hash": "0xc74e13484bbdd0c77bf211bd965a4640d4f4b41773b99c2c68e1087f8fe250c5",
+      "block": 11001711,
+      "nativeTx": "6E4D9A19B808B5327771B2F60620B582CD6813E5D6642CE06B914A0A22C1A3B2"
+    },
+    "proofOverCap": {
+      "status": "reverted on chain",
+      "hash": "0x484c8ae86e1598bbb5a4385ba1543bbe42d8112412d99fc68beb2ae946d85b59",
+      "block": 11001715,
+      "reason": "OverCap(1000000000000000000, 50000000000000000)",
+      "nativeTx": "A4AB427F426B330432ECC51C93BDF8B4070903112F777F0EC08BD09C8CBC9BDC"
+    },
+    "proofForgedOwner": {
+      "status": "reverted on chain",
+      "hash": "0xb78c8f1e5dd985668cfaa090678ed567d7419358f1b39ea68d1922b6f13766c1",
+      "block": 11001719,
+      "reason": "TooFewSignatures",
+      "nativeTx": "B34B5E22F81C4471A1EB49205CAAB76538FBA7724A9C1A5E7FF1FD51DB3E68F2"
+    },
+    "proofOutsideTransfer": {
+      "status": "refused before inclusion",
+      "reason": "failed to broadcast transaction: the EVM authorisation window for qor1da6pnrxu4kv2n59azut26yyql40kpafntr227c does not admit this transaction: the window does not list 0x326d18aA814546447f66fDaDce9013Ca3034aE50 as an allowed recipient: EVM authorisation window exhausted: EVM authorisation window exhausted [cosmossdk.io/errors@v1.0.2/errors.go:77]"
+    },
+    "maintenanceUnfreeze": {
+      "evmTx": "0xfa12684810021fffbf4d185e49f81bd4865928274c17f3b521ca004828e44070",
+      "nativeTx": "7CD9DCCBE4CB38AE7105BB27FD9BC56F1BB0692683E8A3364E0B99858E10DD59",
+      "block": 11001844,
+      "at": "2026-11-30T01:47:54.657Z"
+    }
+  },
+  "window": {
+    "allowedTargets": [
+      "0xDA38F467Ac9d452E10E09536f819d56c9acc1abd"
+    ],
+    "blocks": 17280,
+    "maxTxs": 200,
+    "maxValue": 300000,
+    "openTx": "21AC444556475521D6CF4743F9C266A519396F59DB1F401C73242B2C8AF2CBDB"
+  },
+  "safetyCheck": {
+    "status": "refused before inclusion",
+    "reason": "Broadcasting transaction failed with code 20 (codespace: pqc). Log: account qor1da6pnrxu4kv2n59azut26yyql40kpafntr227c has a registered PQC key and must include the hybrid signature extension (hybrid mode: required): hybrid PQC signature required",
+    "amount": "0.01 QOR"
+  },
+  "proofs": {
+    "spendWithinCap": {
+      "status": "accepted",
+      "hash": "0xc74e13484bbdd0c77bf211bd965a4640d4f4b41773b99c2c68e1087f8fe250c5",
+      "block": 11001711
+    },
+    "overCap": {
+      "status": "reverted on chain",
+      "hash": "0x484c8ae86e1598bbb5a4385ba1543bbe42d8112412d99fc68beb2ae946d85b59",
+      "block": 11001715,
+      "reason": "OverCap(1000000000000000000, 50000000000000000)"
+    },
+    "forgedOwner": {
+      "status": "reverted on chain",
+      "hash": "0xb78c8f1e5dd985668cfaa090678ed567d7419358f1b39ea68d1922b6f13766c1",
+      "block": 11001719,
+      "reason": "TooFewSignatures"
+    },
+    "outsideTransfer": {
+      "status": "refused before inclusion",
+      "reason": "failed to broadcast transaction: the EVM authorisation window for qor1da6pnrxu4kv2n59azut26yyql40kpafntr227c does not admit this transaction: the window does not list 0x326d18aA814546447f66fDaDce9013Ca3034aE50 as an allowed recipient: EVM authorisation window exhausted: EVM authorisation window exhausted [cosmossdk.io/errors@v1.0.2/errors.go:77]"
+    }
+  },
+  "setupComplete": true
+}

@@ -272,6 +272,42 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
 @media (max-width: 900px) { .treasury-section .treasury-actions { grid-template-columns: 1fr; } }
 @media (max-width: 400px) { .top-links { gap: 10px; } .top-links a { font-size: 13px; } .top .brand { font-size: 17px; gap: 6px; } .top .brand img { width: 24px; height: 24px; } }
 
+.rob-section { max-width: 1120px; margin-inline: auto; }
+.rob-section .rob-key-card { margin-bottom: 18px; }
+.rob-key { display: block; overflow-wrap: anywhere; font: 12px/1.7 var(--mono); }
+.rob-key-card a { overflow-wrap: anywhere; }
+.rob-copy-row { align-items: center; margin-top: 12px; }
+.rob-section .note { color: var(--text-muted); }
+.rob-actions .card p { overflow-wrap: anywhere; }
+.rob-section .rob-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border: 1px solid var(--border); margin-top: 18px; }
+.rob-section .rob-stats .card { min-width: 0; border: 0; border-right: 1px solid var(--border); border-radius: 0; padding: 20px; }
+.rob-section .rob-stats .card:last-child { border-right: 0; }
+.rob-stat-label { font-size: 11px; color: var(--text-muted); }
+.rob-stats strong { display: block; margin: 4px 0; font: 500 20px/1.3 var(--mono); overflow-wrap: anywhere; }
+.rob-window, .rob-budget-note { margin-top: 12px; font-size: 13px; color: var(--text-muted); }
+.rob-budget-note:not(:empty) { padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--warn-bg); color: var(--text); }
+.rob-explanation { margin: 18px 0; }
+.rob-refresh { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.rob-section .rob-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rob-actions .card { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.rob-actions h3 { font-size: 18px; }
+.rob-actions p { flex: 1; }
+.rob-actions button { width: 100%; margin-top: 12px; }
+.rob-actions input { width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 4px; padding: 10px 12px; background: var(--surface); color: var(--text); font: 14px var(--mono); }
+.rob-actions label { margin-bottom: 5px; font-size: 12px; }
+.rob-log-title { margin-top: 26px; }
+.rob-log { display: grid; gap: 10px; margin-top: 12px; }
+.rob-log-entry h3 { font-size: 15px; overflow-wrap: anywhere; }
+.rob-outcome { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.rob-outcome.ok { color: var(--ok); }
+.rob-outcome.no { color: var(--no); }
+.rob-hash { display: block; margin-top: 5px; overflow-wrap: anywhere; font-size: 11px; }
+.rob-section .row { display: flex; flex-wrap: wrap; gap: 10px; }
+.rob-section .row .note { align-self: center; }
+@media (max-width: 900px) { .rob-section .rob-stats { grid-template-columns: 1fr 1fr; } .rob-section .rob-stats .card:nth-child(2) { border-right: 0; } .rob-section .rob-stats .card:nth-child(-n+2) { border-bottom: 1px solid var(--border); } .rob-section .rob-actions { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 560px) { .rob-section { padding-inline: 16px; } .rob-section .rob-actions { grid-template-columns: 1fr; } .rob-section .rob-stats .card { padding: 14px; } .rob-stats strong { font-size: 16px; } }
+@media (max-width: 360px) { .top-links { gap: 6px; } .top-links a { font-size: 11px; } .top .brand { font-size: 15px; } }
+
 #own-treasury .result:empty { display: none; }
 #own-treasury select { width: 100%; min-width: 0; border: 1px solid #b7b1a5; border-radius: 4px; padding: 11px 12px; font: 13px/1.4 var(--mono); background: var(--surface); color: var(--text); }
 #own-treasury .treasury-actions .card code { overflow-wrap: anywhere; font-size: 12px; }

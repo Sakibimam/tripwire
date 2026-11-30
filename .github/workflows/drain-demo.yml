@@ -1,0 +1,42 @@
+name: Maintain Rob this treasury demo
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: drain-demo-maintenance
+  cancel-in-progress: false
+jobs:
+  maintain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check demo secrets
+        id: check_secrets
+        env:
+          DEMO_PQC_RECOVERY_CODE: ${{ secrets.DEMO_PQC_RECOVERY_CODE }}
+          DEMO_TREASURY_PQ_KEY: ${{ secrets.DEMO_TREASURY_PQ_KEY }}
+        run: |
+          if [[ -n "$DEMO_PQC_RECOVERY_CODE" && -n "$DEMO_TREASURY_PQ_KEY" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Set DEMO_PQC_RECOVERY_CODE and DEMO_TREASURY_PQ_KEY to enable maintenance."
+          fi
+      - name: Maintain the demo window and treasury
+        if: ${{ steps.check_secrets.outputs.enabled == 'true' }}
+        run: npx tsx scripts/drain-demo.ts maintain
+        env:
+          DEMO_PQC_RECOVERY_CODE: ${{ secrets.DEMO_PQC_RECOVERY_CODE }}
+          DEMO_TREASURY_PQ_KEY: ${{ secrets.DEMO_TREASURY_PQ_KEY }}

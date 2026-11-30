@@ -13,6 +13,7 @@ import { spendingExample } from "./spending-example";
 import { payments } from "./payment-records";
 import { treasuryShelf } from "./treasury";
 import { ownTreasury } from "./treasury-own";
+import { robDemoSection } from "./rob";
 
 const short = (x: string) => `${x.slice(0, 8)}…${x.slice(-6)}`;
 const read = <T>(address: Hex, functionName: string, args: unknown[] = []) =>
@@ -433,12 +434,13 @@ document.getElementById("app")!.append(
   h("header", { class: "top" },
     h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
     h("nav", { class: "top-links", "aria-label": "Site navigation" },
-      h("a", { href: "#two-receipts" }, "Receipts"), h("a", { href: "#treasury" }, "Treasury"), h("a", { href: docsHome }, "Docs")),
+      h("a", { href: "#rob" }, "Rob it"), h("a", { href: "#two-receipts" }, "Receipts"), h("a", { href: "#treasury" }, "Treasury"), h("a", { href: docsHome }, "Docs")),
     h("span", { class: "network-id" }, "Diana testnet")),
   h("main", { id: "main" },
     introduction(), h("div", { class: "page-content" },
     spendingExample(exposureDetails()), keyRules(),
     h("div", { id: "evidence" }, keyReceipts(), receiptHistory),
+    robDemoSection(),
     docsEntry(),
     h("div", { class: "library" },
       h("details", { class: "shelf" }, h("summary", {}, "What Tripwire can and can’t protect"), readiness(REPO)),
