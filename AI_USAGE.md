@@ -9,6 +9,7 @@ in one session under his direction.
 | Contracts, tests, scripts | Written by Devin. Every claim is backed by a Foundry test or a testnet transaction in `docs/PROOF.md`. |
 | Web app | Written by Devin. The cable studies and the original 3D safety coupling are illustrations, not photographs of hardware or evidence of contract behavior. The coupling is modeled procedurally and rendered offline; scrolling the illustration never operates the vault. |
 | Testnet transactions | Sent by Devin from a testnet account funded by Sakib through the faucet. |
+| Review and redesign | On 30 Nov Sakib had the project reviewed by Cope Room, his own council of simulated crypto investors (AI agents built from each person's public work; not the real people). Devin ran the review and then rewrote the home page, the Rob demo's wording and refusal counter, and the README to follow its build list. |
 | Security review | `docs/AUDIT.md` is an AI review. The QCAI audit is QoreChain's AI auditor. No human audit has been done. |
 | Documentation | Written by Devin. |
 
