@@ -116,7 +116,7 @@ export function robDemoSection() {
   const session = h("div", { class: "rob-log", "aria-live": "polite" });
 
   function renderLog() {
-    if (!sessionLog.length) return session.replaceChildren(h("p", { class: "note rob-empty" }, "No attempts yet. Pick one above: it sends a real transaction from the stolen key, and the contract’s answer shows up here and on the card."));
+    if (!sessionLog.length) return session.replaceChildren(h("p", { class: "note rob-empty" }, "No attempts yet. Each one sends a real transaction from the stolen key. The contract’s answer shows up on the card and here."));
     session.replaceChildren(...sessionLog.map((entry) =>
       h("article", { class: "card rob-log-entry" }, h("h3", {}, entry.label), outcomeLine(entry))));
   }
@@ -130,13 +130,13 @@ export function robDemoSection() {
     const stat = (label: string, value: string, note?: string) =>
       h("div", { class: "card" }, h("div", { class: "rob-stat-label" }, label), h("strong", {}, value), note ? h("span", { class: "note" }, note) : null);
     statusBox.replaceChildren(h("div", { class: "grid rob-stats" },
-      stat("In the treasury", qor(s.balance)),
-      stat("Daily limit for this key", qor(s.cap), "per 24 hours"),
-      stat("Left today", qor(s.remaining), s.remaining === 0n ? "the limit is used up for now" : "the most a thief can take now"),
+      stat("Treasury balance", qor(s.balance)),
+      stat("Daily limit", qor(s.cap), "for the everyday key"),
+      stat("Spendable today", qor(s.remaining), s.remaining === 0n ? "today’s limit is used up" : "the most a thief can take now"),
       stat("Frozen", s.frozen ? "Yes" : "No", s.frozen ? "only the quantum-safe key can unfreeze" : s.level >= 2 ? "alarm tripped: everyday key stopped" : "")));
     counter.replaceChildren(s.tally
-      ? h("span", {}, h("b", {}, refusedText(s)), " theft attempts stopped by the contract so far. Each one is a failed transaction you can open on chain",
-        s.tally.latestRefusal ? h("span", {}, " · ", link(txUrl(s.tally.latestRefusal.nativeHash), "latest refusal receipt")) : null)
+      ? h("span", {}, h("b", {}, refusedText(s)), " theft attempts blocked so far. Each one is a failed transaction on chain",
+        s.tally.latestRefusal ? h("span", {}, " · ", link(txUrl(s.tally.latestRefusal.nativeHash), "latest receipt")) : null)
       : "The count of refused attempts could not be read right now.");
   });
 
@@ -253,7 +253,7 @@ export function robDemoSection() {
     card("Raise the limit", "Lift the daily limit to 1 QOR so you can take ten times more. Changing a limit needs the quantum-safe key too.",
       runButton("Raise it to 1 QOR", () => attempt("Raise the daily limit to 1 QOR", deployment.treasury,
         encodeFunctionData({ abi: treasuryAbi, functionName: "setCapPQ", args: [NATIVE, parseEther("1"), parseEther("1"), emptyAuth()] })))),
-    card("Freeze it", "The everyday key can freeze the treasury, so an owner who spots a theft can stop it at once. After that even small payments are refused until the quantum-safe key unfreezes it; our maintenance job does that automatically.",
+    card("Freeze it", "Whoever holds the everyday key can freeze the treasury. That’s how an owner stops a theft fast. Then even small payments fail until the quantum-safe key lifts it, which our maintenance job does for this demo.",
       runButton("Freeze it", () => attempt("Freeze the treasury", deployment.treasury, encodeFunctionData({ abi: treasuryAbi, functionName: "freeze" })))),
     card("Move the key’s own coins", "Forget the treasury and drain the stolen account itself. QoreChain blocks it before any contract runs: this key may only talk to this treasury.",
       runButton("Send 0.01 QOR away", () => attempt("Send 0.01 QOR to another address", DEAD, undefined, parseEther("0.01"), "elsewhere"))));
@@ -261,7 +261,7 @@ export function robDemoSection() {
   renderLog();
   void refreshAll();
   return h("section", { id: "rob", class: "rob-section" },
-    sectionHeading("Rob this treasury", "A live treasury on QoreChain’s testnet, with its everyday key in plain sight. You’re the thief: take everything, make yourself the owner, raise the limit. Every attempt is a real transaction and the contract has the final word. Anything that gets through goes to a burn address, so nobody profits."),
+    sectionHeading("Try the attack", "A live treasury on QoreChain’s testnet, with its everyday key posted below. You’re the thief. Take everything, make yourself the owner, raise the limit. Each attempt is a real transaction and the contract decides. Anything that gets out goes to a burn address."),
     statusBox,
     counter,
     budgetNotice,

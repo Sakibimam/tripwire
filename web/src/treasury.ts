@@ -64,7 +64,7 @@ export function treasurySection(own: HTMLElement) {
   void refresh();
   return h("section", { id: "treasury", class: "vault-section treasury-section" },
     sectionHeading("Make a treasury for your team",
-      "Set it up right here: pick a daily limit for each coin, create the quantum-safe key in this page and keep its backup file. All you need is the QoreX wallet on QoreChain's Diana testnet. First, a treasury we already run, read live."),
+      "Pick a daily limit for each coin, create the quantum-safe key in this page and keep its backup file. You need the QoreX wallet on QoreChain's Diana testnet. First, one we already run, read live."),
     h("h3", { class: "treasury-live-title" }, "A treasury we run, live"),
     live,
     h("p", { class: "note" }, "Read live from Diana (chain 9800). Treasury ", link(addrUrl(address), short(address)),

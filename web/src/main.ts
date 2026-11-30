@@ -196,6 +196,17 @@ const sandboxWalletStatus = liveBox();
 const walletBtn = h("button", { class: "ghost", onclick: () => requestConnection(walletStatus) }, "Connect wallet");
 const sandboxWalletBtn = h("button", { onclick: () => requestConnection(sandboxWalletStatus) }, "Connect wallet");
 const sandboxBox = h("div");
+// The navbar's wallet: the same connection as the tools below, shown as a connected-wallet chip.
+const navStatus = h("div", { class: "nav-status", role: "status", "aria-live": "polite" });
+const navWalletText = h("span", { class: "nav-wallet-addr" }, "Connect", h("span", { class: "nav-wallet-word" }, " wallet"));
+const navWallet = h("button", { class: "nav-wallet", type: "button", onclick: () => requestConnection(navStatus) },
+  h("span", { class: "nav-net" }, h("span", { class: "nav-dot", "aria-hidden": "true" }), "Diana testnet"), navWalletText);
+function setNavWallet(a?: Hex) {
+  navWallet.classList.toggle("is-connected", !!a);
+  navWalletText.replaceChildren(...(a ? [short(a)] : ["Connect", h("span", { class: "nav-wallet-word" }, " wallet")]));
+  navWallet.setAttribute("aria-label", a ? `Wallet ${a} on Diana testnet` : "Connect a wallet on Diana testnet");
+  if (a) setTimeout(() => navStatus.replaceChildren(), 4000);
+}
 const myTreasury = ownTreasury(() => ({ account, provider }), requestConnection);
 
 async function requestConnection(out: HTMLElement) {
@@ -214,6 +225,7 @@ function watchWallet(p: EIP1193Provider) {
     if (next?.toLowerCase() === account?.toLowerCase()) return;
     account = next;
     walletBtn.textContent = next ? short(next) : "Connect wallet";
+    setNavWallet(next);
     if (sandbox && sandbox.owner.toLowerCase() !== next?.toLowerCase()) sandbox = undefined;
     try { await myTreasury.refresh(); } catch { /* redrawn on the next connection */ }
     try { if (next) await ownVault.refresh(); } catch { /* redrawn on the next connection */ }
@@ -240,6 +252,7 @@ async function connect(out: HTMLElement) {
   await ownVault.refresh();
   await myTreasury.refresh();
   walletBtn.textContent = short(a);
+  setNavWallet(a);
   setResult(out, result("ok", "Wallet connected on Diana testnet."));
   // A saved sandbox counts only for this account and the factory this page talks to.
   if (sandbox && (sandbox.owner.toLowerCase() !== a.toLowerCase() || sandbox.factory?.toLowerCase() !== addr.factory.toLowerCase())) sandbox = undefined;
@@ -422,7 +435,7 @@ const robProofs = Object.values((robRecord as { proofs?: Record<string, { status
 const contracts: [string, string][] = [
   ["TripwireTreasury (the team treasury)", "0x8526b5e38e2118a62bbaeb49043c4357f7845c4a"],
   ["TripwireTreasuryFactory", "0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0"],
-  ["Rob this treasury (demo)", robRecord.treasury],
+  ["Attack demo treasury", robRecord.treasury],
   ["CanaryRegistry (the tripwire)", addr.registry],
   ["TripwireVault (first version)", addr.vault],
   ["CanaryPausedBridge (example reader)", addr.bridge],
@@ -430,10 +443,10 @@ const contracts: [string, string][] = [
 function proofSection() {
   const check = (title: string, text: string, ...more: Child[]) => h("div", { class: "card" }, h("h3", {}, title), h("p", {}, text), ...more);
   return h("section", { id: "proof", class: "proof-hub" },
-    sectionHeading("For judges and developers: check every claim", "Don’t take our word for it. Every claim on this page is a real transaction on QoreChain’s Diana testnet, an automated test or open code. Here’s where to check each one."),
+    sectionHeading("Check every claim", "For judges and developers. Every claim on this page is a transaction on QoreChain’s Diana testnet, a test or open code. Here’s where to find each one."),
     h("div", { class: "grid proof-grid" },
       check("126 automated tests", "Unit, fuzz and invariant tests in Foundry, including three suites that replay an outside reviewer’s attacks on the treasury.", link(`${REPO}/tree/main/test`, "Read the tests")),
-      check(`${treasuryReceiptCount + proofSteps.length + robProofs} recorded receipts`, "Accepted and refused transactions for every rule on this page, each with an explorer link. Plus the live count from Rob this treasury.", h("a", { href: "#receipts" }, "See the receipts")),
+      check(`${treasuryReceiptCount + proofSteps.length + robProofs} recorded receipts`, "Accepted and refused transactions for every rule on this page, each with an explorer link. Plus the live count from the attack demo.", h("a", { href: "#receipts" }, "See the receipts")),
       check("QoreChain features it uses", "ML-DSA-87 checked by the pqcVerify precompile inside the contract, post-quantum key registration, hybrid ML-DSA-87 transactions, EVM windows scoped to one contract, the QoreX wallet, and @qorechain/sdk, /evm and /pqc.", link(`${REPO}#readme`, "Read the README")),
       check("Security review", "A review of every contract and independent attack reviews, with a test for each finding. QoreChain’s two-stage QCAI audit reports go in docs/audit. No human auditor has reviewed it.", link(`${REPO}/blob/main/docs/AUDIT.md`, "Read the review"))),
     h("div", { id: "receipts", class: "receipts-shelf" }, treasuryReceipts(docsHome), receiptHistory, tools),
@@ -443,13 +456,26 @@ function proofSection() {
     h("p", { class: "note" }, "In the explorer, choose Testnet at the top. ", link(REPO, "Source code"), " · ", h("a", { href: docsHome }, "Docs")));
 }
 
+function siteHeader() {
+  const links = h("nav", { id: "site-nav", class: "top-links", "aria-label": "Site navigation" },
+    h("a", { href: "#how" }, "How it works"),
+    h("a", { href: "#rob", class: "nav-primary" }, "Try the attack"),
+    h("a", { href: "#treasury" }, "Create a treasury"),
+    h("a", { href: "#proof" }, "Proof"));
+  const header = h("header", { class: "top" });
+  const menu = h("button", { class: "nav-menu", type: "button", "aria-expanded": "false", "aria-controls": "site-nav", onclick: () => {
+    const open = header.classList.toggle("menu-open"); menu.setAttribute("aria-expanded", String(open)); menu.textContent = open ? "Close" : "Menu";
+  } }, "Menu");
+  links.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest("a")) { header.classList.remove("menu-open"); menu.setAttribute("aria-expanded", "false"); menu.textContent = "Menu"; } });
+  header.append(
+    h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
+    links, h("div", { class: "nav-end" }, navWallet, menu), navStatus);
+  return header;
+}
+
 document.getElementById("app")!.append(
   h("a", { class: "skip-link", href: "#main" }, "Skip to content"),
-  h("header", { class: "top" },
-    h("a", { class: "brand", href: "#", "aria-label": "Tripwire home" }, h("img", { src: "./icon.svg", alt: "" }), "Tripwire"),
-    h("nav", { class: "top-links", "aria-label": "Site navigation" },
-      h("a", { href: "#how" }, "How it works"), h("a", { href: "#rob" }, "Rob it"), h("a", { href: "#treasury" }, "Make one"), h("a", { href: "#proof" }, "Proof")),
-    h("span", { class: "network-id" }, "Diana testnet")),
+  siteHeader(),
   h("main", { id: "main" },
     introduction(), h("div", { class: "page-content" },
     howItWorks(),
