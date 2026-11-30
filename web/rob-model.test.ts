@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { encodeErrorResult, parseAbi, type Hex } from "viem";
-import { classifyTransaction, decodeFailure, explainRefusal, isBudgetRefusal } from "./src/rob-model";
+import { classifyTransaction, decodeFailure, explainRefusal, isBudgetRefusal, tallyAttempts } from "./src/rob-model";
 
 const errors = parseAbi([
   "error OverCap(uint256 requested, uint256 remaining)",
@@ -43,14 +43,14 @@ test("classifies node refusals before inclusion and preserves the node reason", 
 test("explains an elsewhere refusal with the treasury-only window scope", () => {
   assert.equal(
     explainRefusal("elsewhere", "Missing or invalid parameters."),
-    "Refused by Diana before inclusion: this account's EVM window allows only the demo treasury as a recipient. Node said: Missing or invalid parameters.",
+    "QoreChain blocked it before it reached any contract: this key may only send to the demo treasury. Node said: Missing or invalid parameters.",
   );
 });
 
 test("explains other pre-inclusion refusals without a recipient-specific claim", () => {
   assert.equal(
     explainRefusal("treasury", "the account is not authorized"),
-    "Refused by Diana before inclusion. Node said: the account is not authorized",
+    "QoreChain blocked it before it reached the contract. Node said: the account is not authorized",
   );
 });
 
@@ -67,4 +67,18 @@ test("uses the raw node message for elsewhere budget detection", () => {
 
 test("classifies an expired EVM window as a budget refusal", () => {
   assert.equal(isBudgetRefusal("evm window expired"), true);
+});
+
+test("tallies contract refusals and accepted spends, skipping native and failed wrapper transactions", () => {
+  const evm = (hash: string, failed: boolean) => ({ type: "ethereum_tx", attributes: [
+    { key: "ethereumTxHash", value: hash }, ...(failed ? [{ key: "ethereumTxFailed", value: "execution reverted" }] : []),
+  ] });
+  const page = { result: { total_count: "5", txs: [
+    { hash: "A", height: "10", tx_result: { code: 0, events: [evm("0xa", true)] } },
+    { hash: "B", height: "12", tx_result: { code: 0, events: [evm("0xb", true)] } },
+    { hash: "C", height: "11", tx_result: { code: 0, events: [evm("0xc", false)] } },
+    { hash: "D", height: "13", tx_result: { code: 0, events: [{ type: "message", attributes: [{ key: "action", value: "/qorechain.pqc.v1.MsgOpenEvmWindow" }] }] } },
+    { hash: "E", height: "14", tx_result: { code: 5, events: [evm("0xe", true)] } },
+  ] } };
+  assert.deepEqual(tallyAttempts([page, page]), { refused: 2, accepted: 1, latestRefusal: { nativeHash: "B", height: 12 } });
 });

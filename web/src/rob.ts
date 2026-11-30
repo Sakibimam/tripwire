@@ -3,9 +3,12 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import deploymentFile from "../../deployments/drain-demo.json";
-import { diana, pub } from "./chain";
-import { h, link, sectionHeading } from "./dom";
-import { classifyTransaction, decodeFailure, explainRefusal, isBudgetRefusal, type TransactionOutcome } from "./rob-model";
+import { diana, nativeHash, pub, txUrl } from "./chain";
+import { h, link, sectionHeading, type Child } from "./dom";
+import {
+  classifyTransaction, decodeFailure, explainRefusal, isBudgetRefusal, tallyAttempts,
+  type AttemptTally, type TransactionOutcome, type TxSearchPage,
+} from "./rob-model";
 
 type DemoDeployment = {
   chainId: number;
@@ -17,6 +20,7 @@ type DemoDeployment = {
 };
 
 const deployment = deploymentFile as unknown as DemoDeployment;
+export const robTreasury = deployment.treasury;
 const treasuryAbi = parseAbi([
   "function caps(address token) view returns (uint128 normal, uint128 drill)",
   "function remainingAllowance(address token) view returns (uint256)",
@@ -30,97 +34,125 @@ const treasuryAbi = parseAbi([
 const NATIVE: Hex = "0x0000000000000000000000000000000000000000";
 const DEAD: Hex = "0x000000000000000000000000000000000000dEaD";
 const REST = "https://api-testnet.qore.host";
+const RPC = "https://rpc-testnet.qore.host";
 const FEE = 110_000_000_000n;
 const GAS = 150_000n;
 const GAS_BUDGET_UQOR = (GAS * FEE + 999_999_999_999n) / 1_000_000_000_000n;
-const BUDGET_NOTICE = "The stolen key's EVM window budget is used up; maintenance checks every 20 minutes and can reopen an exhausted window after the hourly cooldown.";
+const MAX_PAGES = 10;
+const BUDGET_NOTICE = "QoreChain is not taking new transactions from this key right now: its sending allowance is used up. It refills automatically. Your attempts below still ask the contract, and show you its answer.";
 const read = <T>(functionName: string, args: unknown[] = []) =>
   pub.readContract({ address: deployment.treasury, abi: treasuryAbi, functionName, args } as never) as Promise<T>;
 const qor = (wei: bigint) => `${Number(formatEther(wei)).toLocaleString("en", { maximumFractionDigits: 4 })} QOR`;
 const uqor = (value: string | number | bigint) => `${(Number(value) / 1_000_000).toLocaleString("en", { maximumFractionDigits: 4 })} QOR`;
 
-type LogEntry = { label: string; outcome: TransactionOutcome };
+// ---------------------------------------------------------------- live state, shared by the hero and the Rob section
+export type RobState = { balance: bigint; cap: bigint; remaining: bigint; frozen: boolean; level: number; tally?: AttemptTally; tallyCapped?: boolean };
+type Listener = (state: RobState | Error) => void;
+const listeners = new Set<Listener>();
+let last: RobState | Error | undefined;
+export function onRobState(f: Listener) { listeners.add(f); if (last) f(last); }
+
+/** Reads every EVM transaction the published key has sent, newest first, up to MAX_PAGES pages of 100. */
+async function readTally(): Promise<{ tally: AttemptTally; capped: boolean }> {
+  const query = encodeURIComponent(`"message.sender='${deployment.demoAccount.qor1}'"`);
+  const pages: TxSearchPage[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await fetch(`${RPC}/tx_search?query=${query}&per_page=100&page=${page}&order_by=%22desc%22`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json() as TxSearchPage;
+    pages.push(body);
+    const total = Number(body.result?.total_count ?? 0);
+    if (page * 100 >= total) return { tally: tallyAttempts(pages), capped: false };
+  }
+  return { tally: tallyAttempts(pages), capped: true };
+}
+
+export async function loadRobState() {
+  try {
+    const [balance, caps, remaining, frozen, level] = await Promise.all([
+      pub.getBalance({ address: deployment.treasury }),
+      read<readonly [bigint, bigint]>("caps", [NATIVE]),
+      read<bigint>("remainingAllowance", [NATIVE]),
+      read<boolean>("frozen"),
+      read<number>("level"),
+    ]);
+    const state: RobState = { balance, cap: caps[0], remaining, frozen, level };
+    try { const t = await readTally(); state.tally = t.tally; state.tallyCapped = t.capped; } catch { /* the count is extra; the state still shows */ }
+    last = state;
+  } catch (e) {
+    last = e instanceof Error ? e : new Error(String(e));
+  }
+  for (const f of listeners) f(last);
+}
+
+export const refusedText = (s: RobState) => s.tally ? `${s.tally.refused.toLocaleString("en")}${s.tallyCapped ? "+" : ""}` : "–";
+
+// ---------------------------------------------------------------- the section
+type LogEntry = { label: string; outcome: TransactionOutcome; contractAnswer?: string; receipt?: string };
 const sessionLog: LogEntry[] = [];
 
-function outcomeLine(outcome: TransactionOutcome) {
+function outcomeLine({ outcome, contractAnswer, receipt }: LogEntry) {
   const hash = "hash" in outcome ? outcome.hash : undefined;
   const block = "block" in outcome ? outcome.block : undefined;
-  const status = outcome.type === "accepted" ? "Accepted" : outcome.type === "reverted on chain"
-    ? "Reverted on chain" : outcome.type === "refused before inclusion" ? "Refused before inclusion" : "Sent; receipt pending";
-  return h("div", { class: `rob-outcome ${outcome.type === "accepted" ? "ok" : "no"}` },
-    h("b", {}, `${status}. `),
-    outcome.type === "reverted on chain" || outcome.type === "refused before inclusion" || outcome.type === "pending"
-      ? outcome.reason : outcome.block ? `Included in block ${outcome.block}.` : "Transaction accepted.",
+  const lines: Child[] = [];
+  if (outcome.type === "accepted") lines.push(h("b", {}, "Got through. "), "It was inside the daily limit, so the contract paid it, to the burn address.");
+  else if (outcome.type === "reverted on chain") lines.push(h("b", {}, "Refused by the contract: "), outcome.reason.replace(/^Refused by the treasury's limit \(OverCap\): /, "over the daily limit (OverCap). "), ".");
+  else if (outcome.type === "refused before inclusion") {
+    lines.push(h("b", {}, "Not sent. "), outcome.reason);
+    if (contractAnswer) lines.push(h("div", { class: "rob-answer" }, h("b", {}, "The contract's answer to the same transaction: "), contractAnswer, " (a live check of the contract, not a receipt)."));
+  } else lines.push(h("b", {}, "Sent; still waiting for the receipt. "), outcome.reason);
+  return h("div", { class: `rob-outcome ${outcome.type === "accepted" ? "ok" : "no"}` }, ...lines,
+    receipt ? h("div", { class: "rob-hash" }, link(txUrl(receipt), "Open the receipt in the explorer (choose Testnet)")) : null,
     hash ? h("div", { class: "mono rob-hash" }, `EVM ${hash}${block ? ` · block ${block}` : ""}`) : null);
 }
 
 export function robDemoSection() {
-  const statusBox = h("div", { role: "status", "aria-live": "polite" });
-  const windowBox = h("div", { class: "rob-window", role: "status", "aria-live": "polite" });
+  const statusBox = h("div", { role: "status", "aria-live": "polite" }, h("p", { class: "note" }, "Reading the treasury from QoreChain…"));
+  const counter = h("p", { class: "rob-counter", role: "status", "aria-live": "polite" });
+  const windowBox = h("p", { class: "note" });
   const budgetNotice = h("p", { class: "rob-budget-note", role: "status", "aria-live": "polite" });
   const copyStatus = h("span", { class: "note", role: "status", "aria-live": "polite" });
-  const amount = h("input", { id: "rob-amount", type: "text", value: "0.05", inputmode: "decimal", "aria-label": "Amount in QOR" });
+  const amount = h("input", { id: "rob-amount", type: "text", value: "0.05", inputmode: "decimal", autocomplete: "off" });
   const session = h("div", { class: "rob-log", "aria-live": "polite" });
-  let lastWindow: { found: boolean; live: boolean; remainingBlocks: bigint; remainingTxs: bigint; remainingValue: bigint } | undefined;
 
   function renderLog() {
-    session.replaceChildren(...sessionLog.map(({ label, outcome }) =>
-      h("article", { class: "card rob-log-entry" }, h("h3", {}, label), outcomeLine(outcome))));
+    if (!sessionLog.length) return session.replaceChildren(h("p", { class: "note rob-empty" }, "Nothing yet. Pick an attempt above: each one sends a real transaction from the published key, and its result appears here."));
+    session.replaceChildren(...sessionLog.map((entry) =>
+      h("article", { class: "card rob-log-entry" }, h("h3", {}, entry.label), outcomeLine(entry))));
   }
 
-  async function refreshStatus() {
-    if (BigInt(deployment.treasury) === 0n) {
-      statusBox.replaceChildren(h("p", { class: "note" }, "Treasury deployment has not been run yet."));
+  onRobState((s) => {
+    if (s instanceof Error) {
+      statusBox.replaceChildren(h("p", { class: "result no" }, `Could not read the treasury from QoreChain: ${decodeFailure(s)}. `,
+        h("button", { class: "ghost", onclick: () => void refreshAll() }, "Try again")));
       return;
     }
+    const stat = (label: string, value: string, note?: string) =>
+      h("div", { class: "card" }, h("div", { class: "rob-stat-label" }, label), h("strong", {}, value), note ? h("span", { class: "note" }, note) : null);
+    statusBox.replaceChildren(h("div", { class: "grid rob-stats" },
+      stat("In the treasury", qor(s.balance)),
+      stat("Daily limit for this key", qor(s.cap), "per 24 hours"),
+      stat("Left today", qor(s.remaining), s.remaining === 0n ? "the limit is used up for now" : "the most a thief can take now"),
+      stat("Frozen", s.frozen ? "Yes" : "No", s.frozen ? "only the quantum-safe key can unfreeze" : s.level >= 2 ? "alarm tripped: everyday key stopped" : "")));
+    counter.replaceChildren(s.tally
+      ? h("span", {}, h("b", {}, refusedText(s)), " theft attempts refused by the contract so far, each one a failed transaction on chain",
+        s.tally.latestRefusal ? h("span", {}, " · ", link(txUrl(s.tally.latestRefusal.nativeHash), "latest refusal receipt")) : null)
+      : "The count of refused attempts could not be read right now.");
+  });
+
+  async function refreshWindow() {
     try {
-      const [balance, caps, remaining, frozen, level] = await Promise.all([
-        pub.getBalance({ address: deployment.treasury }),
-        read<readonly [bigint, bigint]>("caps", [NATIVE]),
-        read<bigint>("remainingAllowance", [NATIVE]),
-        read<boolean>("frozen"),
-        read<number>("level"),
-      ]);
-      const [capNormal] = caps;
-      statusBox.replaceChildren(h("div", { class: "grid rob-stats" },
-        h("div", { class: "card" }, h("div", { class: "rob-stat-label" }, "Treasury balance"), h("strong", {}, qor(balance))),
-        h("div", { class: "card" }, h("div", { class: "rob-stat-label" }, "Everyday-key limit"), h("strong", {}, qor(capNormal)), h("span", { class: "note" }, `${qor(remaining)} left in this 24-hour period`)),
-        h("div", { class: "card" }, h("div", { class: "rob-stat-label" }, "Frozen"), h("strong", {}, frozen ? "Yes" : "No")),
-        h("div", { class: "card" }, h("div", { class: "rob-stat-label" }, "Level"), h("strong", {}, String(level)))));
-      budgetNotice.textContent = "";
-      try {
-        const response = await fetch(`${REST}/qorechain/pqc/v1/evm_window/${deployment.demoAccount.qor1}`);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const raw = await response.json() as {
-          found?: boolean; live?: boolean; remainingBlocks?: string | number | bigint;
-          remaining_blocks?: string | number | bigint; remainingTxs?: string | number | bigint;
-          remaining_txs?: string | number | bigint; remainingValue?: string | number | bigint;
-          remaining_value?: string | number | bigint;
-        };
-        lastWindow = {
-          found: raw.found === true,
-          live: raw.live === true,
-          remainingBlocks: BigInt(raw.remainingBlocks ?? raw.remaining_blocks ?? 0),
-          remainingTxs: BigInt(raw.remainingTxs ?? raw.remaining_txs ?? 0),
-          remainingValue: BigInt(raw.remainingValue ?? raw.remaining_value ?? 0),
-        };
-        if (!lastWindow?.found) {
-          windowBox.textContent = "EVM window: none.";
-          budgetNotice.textContent = BUDGET_NOTICE;
-        } else {
-          windowBox.textContent = `EVM window: ${lastWindow.remainingBlocks.toLocaleString()} blocks · ${lastWindow.remainingTxs.toLocaleString()} transactions · ${uqor(lastWindow.remainingValue.toString())} value left.`;
-          if (!lastWindow.live || lastWindow.remainingBlocks === 0n || lastWindow.remainingTxs === 0n || lastWindow.remainingValue < GAS_BUDGET_UQOR) {
-            budgetNotice.textContent = BUDGET_NOTICE;
-          }
-        }
-      } catch {
-        lastWindow = undefined;
-        windowBox.replaceChildren();
-      }
-    } catch (error) {
-      statusBox.replaceChildren(h("p", { class: "note" }, `Could not read the Diana treasury: ${decodeFailure(error)}`));
-    }
+      const response = await fetch(`${REST}/qorechain/pqc/v1/evm_window/${deployment.demoAccount.qor1}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const raw = await response.json() as Record<string, string | number | boolean | undefined>;
+      const n = (a: string, b: string) => BigInt((raw[a] ?? raw[b] ?? 0) as string);
+      const found = raw.found === true, live = raw.live === true;
+      const blocks = n("remainingBlocks", "remaining_blocks"), txs = n("remainingTxs", "remaining_txs"), value = n("remainingValue", "remaining_value");
+      windowBox.textContent = found ? `EVM window of the published key: ${blocks.toLocaleString()} blocks, ${txs.toLocaleString()} transactions and ${uqor(value.toString())} of value plus maximum fees left; targets: this treasury only.` : "EVM window of the published key: none open.";
+      budgetNotice.textContent = !found || !live || blocks === 0n || txs === 0n || value < GAS_BUDGET_UQOR ? BUDGET_NOTICE : "";
+    } catch { windowBox.textContent = ""; }
   }
+  const refreshAll = () => Promise.all([loadRobState(), refreshWindow()]);
 
   async function attempt(label: string, to: Hex, data?: Hex, value = 0n, refusalAction: "elsewhere" | "treasury" = "treasury") {
     let simulationError: unknown;
@@ -128,7 +160,6 @@ export function robDemoSection() {
       try { await pub.call({ account: deployment.demoAccount.address, to, data, value }); }
       catch (error) { simulationError = error; }
     }
-
     let outcome: TransactionOutcome;
     try {
       const account = privateKeyToAccount(deployment.demoAccount.privateKey);
@@ -148,18 +179,22 @@ export function robDemoSection() {
     } catch (error) {
       outcome = classifyTransaction({ error });
     }
-    let refusalNodeMessage: string | undefined;
+    const entry: LogEntry = { label, outcome };
     if (outcome.type === "refused before inclusion") {
-      refusalNodeMessage = outcome.reason;
-      outcome = { ...outcome, reason: explainRefusal(refusalAction, refusalNodeMessage) };
+      const node = outcome.reason;
+      entry.outcome = { ...outcome, reason: explainRefusal(refusalAction, node) };
+      if (data) entry.contractAnswer = simulationError ? `refused: ${decodeFailure(simulationError)}` : "it would have accepted this one, inside the limit";
+      if (isBudgetRefusal(node)) budgetNotice.textContent = BUDGET_NOTICE;
     }
-    sessionLog.unshift({ label, outcome });
+    sessionLog.unshift(entry);
     sessionLog.splice(8);
     renderLog();
-    if (refusalNodeMessage !== undefined && isBudgetRefusal(refusalNodeMessage)) {
-      budgetNotice.textContent = BUDGET_NOTICE;
+    const hash = "hash" in outcome ? outcome.hash : undefined;
+    if (hash && outcome.type !== "pending") {
+      entry.receipt = (await nativeHash(hash)) ?? undefined;
+      renderLog();
     }
-    await refreshStatus();
+    await refreshAll();
   }
 
   function emptyAuth() {
@@ -171,63 +206,70 @@ export function robDemoSection() {
       const button = event.currentTarget as HTMLButtonElement;
       if (button.getAttribute("aria-disabled") === "true") return;
       button.setAttribute("aria-disabled", "true");
+      const text = button.textContent;
+      button.textContent = "Sending…";
       try { await action(); }
-      finally { button.removeAttribute("aria-disabled"); }
+      finally { button.removeAttribute("aria-disabled"); button.textContent = text; }
     } }, label);
   }
 
   const copyKey = h("button", { class: "ghost", onclick: async () => {
     try {
       await navigator.clipboard.writeText(deployment.demoAccount.privateKey);
-      copyStatus.textContent = "Copied.";
-    } catch { copyStatus.textContent = "Clipboard access is unavailable in this browser."; }
-  } }, "Copy key");
+      copyStatus.textContent = "Copied. Use it in any tool you like.";
+    } catch { copyStatus.textContent = "This browser blocked the clipboard. Select the key above and copy it."; }
+  } }, "Copy the key");
 
+  const card = (title: string, text: string, ...rest: Child[]) => h("div", { class: "card" }, h("h3", {}, title), h("p", {}, text), ...rest);
   const actionGrid = h("div", { class: "grid rob-actions" },
-    h("div", { class: "card" }, h("h3", {}, "Take X QOR"), h("label", { for: "rob-amount" }, "Amount"), amount,
-      h("p", { class: "note" }, `Always sent to ${DEAD}.`),
-      runButton("Take X QOR", async () => {
+    card("Take a little", "Inside the daily limit, this can work, which is the point: the thief gets the limit and no more. Once today's limit is used, the contract refuses it.",
+      h("label", { for: "rob-amount" }, "Amount in QOR"), amount,
+      runButton("Take it", async () => {
         const text = amount.value.trim();
         if (!/^\d{1,12}(\.\d{1,18})?$/.test(text) || parseEther(text) <= 0n) {
-          sessionLog.unshift({ label: "Take X QOR", outcome: { type: "refused before inclusion", reason: "Enter a positive QOR amount, such as 0.05." } });
+          sessionLog.unshift({ label: "Take a little", outcome: { type: "refused before inclusion", reason: "Enter an amount above zero, like 0.05." } });
           renderLog();
           return;
         }
-        await attempt(`Take ${text} QOR to the fixed burn address`, deployment.treasury,
+        await attempt(`Take ${text} QOR`, deployment.treasury,
           encodeFunctionData({ abi: treasuryAbi, functionName: "spend", args: [NATIVE, DEAD, parseEther(text)] }));
       })),
-    h("div", { class: "card" }, h("h3", {}, "Take everything"), h("p", {}, "Requests the treasury's full current native balance."), runButton("Take everything", async () => {
-      const balance = await pub.getBalance({ address: deployment.treasury });
-      if (balance === 0n) return attempt("Take everything", deployment.treasury, encodeFunctionData({ abi: treasuryAbi, functionName: "spend", args: [NATIVE, DEAD, 0n] }));
-      await attempt(`Take the full ${qor(balance)} balance`, deployment.treasury,
-        encodeFunctionData({ abi: treasuryAbi, functionName: "spend", args: [NATIVE, DEAD, balance] }));
-    })),
-    h("div", { class: "card" }, h("h3", {}, "Make myself the owner"), h("p", {}, "Submits an owner change with no ML-DSA-87 signatures."), runButton("Make myself the owner", () =>
-      attempt("Set myself as owner with empty authorization", deployment.treasury,
+    card("Take everything", "Ask for the whole balance with the stolen key. More than the daily limit needs the quantum-safe key, which you don't have.",
+      runButton("Take everything", async () => {
+        const balance = await pub.getBalance({ address: deployment.treasury });
+        await attempt(balance ? `Take all ${qor(balance)}` : "Take everything", deployment.treasury,
+          encodeFunctionData({ abi: treasuryAbi, functionName: "spend", args: [NATIVE, DEAD, balance] }));
+      })),
+    card("Make yourself the owner", "Try to take control of the treasury. Changing the owner needs the quantum-safe key.",
+      runButton("Become the owner", () => attempt("Make myself the owner", deployment.treasury,
         encodeFunctionData({ abi: treasuryAbi, functionName: "setOwnerPQ", args: [deployment.demoAccount.address, emptyAuth()] })))),
-    h("div", { class: "card" }, h("h3", {}, "Raise the limit"), h("p", {}, "Requests a 1 QOR cap with no ML-DSA-87 signatures."), runButton("Raise the limit", () =>
-      attempt("Raise the cap to 1 QOR with empty authorization", deployment.treasury,
+    card("Raise the limit", "Try to lift the daily limit to 1 QOR so you can take more. Changing a limit needs the quantum-safe key too.",
+      runButton("Raise it to 1 QOR", () => attempt("Raise the daily limit to 1 QOR", deployment.treasury,
         encodeFunctionData({ abi: treasuryAbi, functionName: "setCapPQ", args: [NATIVE, parseEther("1"), parseEther("1"), emptyAuth()] })))),
-    h("div", { class: "card" }, h("h3", {}, "Send the account's own QOR elsewhere"), h("p", {}, "A plain account transfer is outside the treasury-only window."), runButton("Send 0.01 QOR elsewhere", () =>
-      attempt("Plain 0.01 QOR transfer to the fixed burn address", DEAD, undefined, parseEther("0.01"), "elsewhere"))),
-    h("div", { class: "card" }, h("h3", {}, "Freeze it"), h("p", {}, "Freezing stops everyday spending. Only a post-quantum key can lift the freeze. Maintenance checks every 20 minutes and usually unfreezes within that. If someone has also used up the stolen key's window budget, the unfreeze waits for the hourly reopen, so a determined griefer can keep it frozen for most of an hour at a time."), runButton("Freeze it", () =>
-      attempt("Freeze the treasury", deployment.treasury, encodeFunctionData({ abi: treasuryAbi, functionName: "freeze" })))));
+    card("Freeze it", "The everyday key can freeze the treasury, so an owner who spots a theft can stop it at once. After that even small payments are refused until the quantum-safe key unfreezes it; our maintenance job does that automatically.",
+      runButton("Freeze it", () => attempt("Freeze the treasury", deployment.treasury, encodeFunctionData({ abi: treasuryAbi, functionName: "freeze" })))),
+    card("Send the key's own coins elsewhere", "Skip the treasury and move the stolen account's own QOR. QoreChain itself blocks this: the key may only send to this treasury.",
+      runButton("Send 0.01 QOR away", () => attempt("Send 0.01 QOR to another address", DEAD, undefined, parseEther("0.01"), "elsewhere"))));
 
-  void refreshStatus();
+  renderLog();
+  void refreshAll();
   return h("section", { id: "rob", class: "rob-section" },
-    sectionHeading("Rob this treasury", "A live Diana testnet challenge. Every spend from this page goes to the fixed burn address."),
+    sectionHeading("Rob this treasury", "This is a real treasury on QoreChain's testnet, and we published its everyday key right here. You are the thief. Try anything below; the contract decides. Whatever gets through goes to a burn address, so nobody profits, and the coins are free test coins."),
+    statusBox,
+    counter,
+    budgetNotice,
+    actionGrid,
+    h("h3", { class: "rob-log-title" }, "Your attempts"),
+    session,
     h("div", { class: "card rob-key-card" },
-      h("h3", {}, "Published everyday key"),
+      h("h3", {}, "The stolen everyday key"),
+      h("p", {}, "Prefer your own tools? Copy the key and attack the treasury from anywhere. Only this test treasury uses it."),
       h("code", { class: "rob-key" }, deployment.demoAccount.privateKey),
       h("div", { class: "row rob-copy-row" }, copyKey, copyStatus),
-      h("p", { class: "note" }, "Treasury ", link(`https://explore.qore.network/address/${deployment.treasury}`, deployment.treasury), " · On the explorer, choose Testnet.")),
-    statusBox,
-    windowBox,
-    budgetNotice,
-    h("p", { class: "sub rob-explanation" }, "The everyday key can spend only within the contract's 0.1 QOR per 24-hour period limit. Other changes require separate ML-DSA-87 authorization verified by pqcVerify. The EVM window allows calls only to this treasury. This is faucet-funded testnet QOR: the cap bounds loss but does not detect theft."),
-    h("div", { class: "rob-refresh" }, runButton("Refresh live state", refreshStatus, "ghost")),
-    actionGrid,
-    h("h3", { class: "rob-log-title" }, "This session's attempts"),
-    session,
-    h("p", { class: "note" }, "Transaction results include EVM hashes and blocks. Reverted transactions are included on chain; a refusal before inclusion has no receipt."));
+      h("p", { class: "note" }, "Treasury ", link(`https://explore.qore.network/address/${deployment.treasury}`, deployment.treasury), " (in the explorer, choose Testnet).")),
+    h("details", { class: "tech-details" }, h("summary", {}, "Under the hood"),
+      h("p", {}, "The published key is a secp256k1 key and the treasury's owner. TripwireTreasury lets it call spend() only within a cap of 0.1 QOR per 86,400-second period (it reverts with OverCap above that). setOwnerPQ, setCapPQ and unfreezePQ need ML-DSA-87 signatures that the contract checks with QoreChain's pqcVerify precompile at 0x…0a01; with none supplied they revert with TooFewSignatures. The key's EVM window is scoped to this treasury, so a plain transfer is refused by the chain before inclusion."),
+      h("p", {}, "The refusal count reads every transaction this key has sent from QoreChain's public tx_search index: a reverted EVM transaction from this key can only be the treasury refusing it. A GitHub Action reopens the key's window and lifts a freeze with the treasury's ML-DSA-87 key. Reverted transactions are on chain with a receipt; a refusal before inclusion has none."),
+      windowBox,
+      h("div", { class: "rob-refresh" }, runButton("Refresh the live numbers", async () => { await refreshAll(); }, "ghost"))));
 }

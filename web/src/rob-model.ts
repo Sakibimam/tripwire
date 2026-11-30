@@ -75,9 +75,9 @@ export function decodeFailure(error: unknown): string {
 
 export function explainRefusal(action: "elsewhere" | "treasury", nodeMessage: string): string {
   if (action === "elsewhere") {
-    return `Refused by Diana before inclusion: this account's EVM window allows only the demo treasury as a recipient. Node said: ${nodeMessage}`;
+    return `QoreChain blocked it before it reached any contract: this key may only send to the demo treasury. Node said: ${nodeMessage}`;
   }
-  return `Refused by Diana before inclusion. Node said: ${nodeMessage}`;
+  return `QoreChain blocked it before it reached the contract. Node said: ${nodeMessage}`;
 }
 
 export function isBudgetRefusal(nodeMessage: string): boolean {
@@ -96,4 +96,30 @@ export function classifyTransaction(input: {
   }
   if (input.hash) return { type: "pending", hash: input.hash, reason: decodeFailure(input.error) };
   return { type: "refused before inclusion", reason: decodeFailure(input.error) };
+}
+
+/** One page of the CometBFT `tx_search` result for the published key's account. */
+export type TxSearchPage = {
+  result?: {
+    total_count?: string;
+    txs?: { hash: string; height: string; tx_result: { code: number; events?: { type: string; attributes: { key: string; value: string }[] }[] } }[];
+  };
+};
+export type AttemptTally = { refused: number; accepted: number; latestRefusal?: { nativeHash: string; height: number } };
+
+/** Counts the account's EVM transactions: a reverted one is a refusal by the contract (the key's window admits only the treasury). Native transactions, such as window openings, are skipped. */
+export function tallyAttempts(pages: TxSearchPage[]): AttemptTally {
+  const tally: AttemptTally = { refused: 0, accepted: 0 };
+  const seen = new Set<string>();
+  for (const tx of pages.flatMap((p) => p.result?.txs ?? [])) {
+    if (seen.has(tx.hash) || tx.tx_result.code !== 0) continue;
+    seen.add(tx.hash);
+    const evm = (tx.tx_result.events ?? []).filter((e) => e.type === "ethereum_tx");
+    if (!evm.some((e) => e.attributes.some((a) => a.key === "ethereumTxHash"))) continue;
+    if (!evm.some((e) => e.attributes.some((a) => a.key === "ethereumTxFailed"))) { tally.accepted++; continue; }
+    tally.refused++;
+    const height = Number(tx.height);
+    if (!tally.latestRefusal || height > tally.latestRefusal.height) tally.latestRefusal = { nativeHash: tx.hash, height };
+  }
+  return tally;
 }
