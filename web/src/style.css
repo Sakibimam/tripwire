@@ -12,18 +12,18 @@
 }
 * { box-sizing: border-box; }
 html { scroll-padding-top: 20px; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+body { overflow-x: clip; margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
 ::selection { background: #f0c7b1; color: var(--text); }
 a { color: inherit; text-underline-offset: 4px; }
 button, input, a { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .page-content, header.top, footer { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
 h1, h2, h3, p, figure, dl, dd { margin: 0; }
-.top { min-height: 76px; display: flex; align-items: center; justify-content: space-between; }
-.brand { display: inline-flex; align-items: center; gap: 9px; font-size: 28px; font-weight: 600; letter-spacing: -1.7px; text-decoration: none; line-height: 1; }
-.brand img { width: 36px; height: 36px; }
+.top { min-height: 64px; display: flex; align-items: center; justify-content: space-between; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 600; letter-spacing: -.02em; text-decoration: none; line-height: 1; }
+.brand img { width: 30px; height: 30px; }
 .top-links { display: flex; align-items: center; gap: 25px; margin: 0 28px 0 auto; }
-.top-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; text-decoration: none; }
+.top-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; text-decoration: none; white-space: nowrap; }
 .top-links a:hover { text-decoration: underline; }
 .network-id { border-left: 1px solid var(--border); padding-left: 22px; font: 12px var(--mono); color: var(--text-muted); }
 .page-index a:hover { color: var(--accent-text); }
@@ -199,9 +199,9 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
   #evidence .receipts-section > .sub { grid-column: 1; margin-top: 0; }
   #evidence .proof-section { margin-left: 0; }
   .receipt-intro .section-heading { margin: 0; }
-  .top { min-height: 66px; gap: 12px; }
-  .brand { font-size: 26px; }
-  .brand img { width: 29px; height: 29px; }
+  .top { min-height: 56px; gap: 12px; }
+  .brand { font-size: 22px; }
+  .brand img { width: 26px; height: 26px; }
   .page-index { display: grid; grid-template-columns: 1fr 1fr; padding: 8px 0; gap: 0 16px; }
   .page-index a { min-height: 44px; }
   .grid { grid-template-columns: 1fr; gap: 14px; }
@@ -229,7 +229,8 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
   .sandbox-section ol { font-size: 11px; }
   .step { padding: 17px; gap: 13px; }
   .step button { width: 100%; }
-  table { min-width: 570px; }
+  table { min-width: 0; }
+  th, td { overflow-wrap: anywhere; }
   th, td { padding: 13px 16px; }
   .claims-section .card { padding: 0 0 23px; border-right: 0; border-bottom: 1px solid var(--border); }
   .claims-section .grid { gap: 23px; }
