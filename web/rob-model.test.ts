@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { encodeErrorResult, parseAbi, type Hex } from "viem";
-import { classifyTransaction, decodeFailure } from "./src/rob-model";
+import { classifyTransaction, decodeFailure, explainRefusal } from "./src/rob-model";
 
 const errors = parseAbi([
   "error OverCap(uint256 requested, uint256 remaining)",
@@ -10,7 +10,12 @@ const errors = parseAbi([
 
 test("decodes OverCap amounts in QOR", () => {
   const data = encodeErrorResult({ abi: errors, errorName: "OverCap", args: [1_000_000_000_000_000_000n, 50_000_000_000_000_000n] });
-  assert.equal(decodeFailure({ data }), "OverCap: 1 QOR requested, 0.05 QOR remaining");
+  assert.equal(decodeFailure({ data }), "Refused by the treasury's limit (OverCap): 1 QOR requested, 0.05 QOR of the everyday limit left this period");
+});
+
+test("explains OverCap when the everyday limit is used up", () => {
+  const data = encodeErrorResult({ abi: errors, errorName: "OverCap", args: [1_000_000_000_000_000_000n, 0n] });
+  assert.equal(decodeFailure({ data }), "Refused by the treasury's limit (OverCap): 1 QOR requested; the everyday key has used its whole limit for this period");
 });
 
 test("decodes missing ML-DSA-87 authorization", () => {
@@ -25,7 +30,7 @@ test("classifies accepted and reverted receipts", () => {
   });
   const data = encodeErrorResult({ abi: errors, errorName: "OverCap", args: [1n, 0n] });
   assert.deepEqual(classifyTransaction({ hash, block: 43, receiptStatus: "reverted", error: { data } }), {
-    type: "reverted on chain", hash, block: 43, reason: "OverCap: 0.000000000000000001 QOR requested, 0 QOR remaining",
+    type: "reverted on chain", hash, block: 43, reason: "Refused by the treasury's limit (OverCap): 0.000000000000000001 QOR requested; the everyday key has used its whole limit for this period",
   });
 });
 
@@ -33,4 +38,18 @@ test("classifies node refusals before inclusion and preserves the node reason", 
   assert.deepEqual(classifyTransaction({ error: new Error("EVM window does not allow this target") }), {
     type: "refused before inclusion", reason: "EVM window does not allow this target",
   });
+});
+
+test("explains an elsewhere refusal with the treasury-only window scope", () => {
+  assert.equal(
+    explainRefusal("elsewhere", "Missing or invalid parameters."),
+    "Refused by Diana before inclusion: this account's EVM window allows only the demo treasury as a recipient. Node said: Missing or invalid parameters.",
+  );
+});
+
+test("explains other pre-inclusion refusals without a recipient-specific claim", () => {
+  assert.equal(
+    explainRefusal("treasury", "the account is not authorized"),
+    "Refused by Diana before inclusion. Node said: the account is not authorized",
+  );
 });

@@ -86,25 +86,30 @@ unfreeze, maintenance reported balance 1.9 QOR, spent today 0.1 QOR, frozen no, 
 - **Send this account's own QOR elsewhere** attempts a plain account transfer to the burn address;
   it is refused before inclusion because the EVM window is scoped to the treasury.
 - **Freeze it** succeeds for the everyday owner key. A frozen treasury cannot spend even within
-  the cap. Only the post-quantum key can lift the freeze; the scheduled maintenance job normally
-  checks within 30 minutes when the scoped window has enough remaining value for the unfreeze
-  transaction. If its value budget is exhausted, the job waits for the normal window rollover
-  rather than opening a fresh window just to bypass the attempt budget.
+  the cap. Only the post-quantum key can lift the freeze. Maintenance checks every 10 minutes and
+  can unfreeze on its next run if the scoped window has enough value. If the attempt budget is
+  exhausted, maintenance waits until the one-hour window-reopen cooldown allows a fresh window.
 
 The window is limited to 17,280 blocks (about seven hours), at most 200 transactions, and 300,000
 uqor of value plus maximum gas charges. At 150,000 gas and 110 gwei, one zero-value attempt costs
 about 0.0165 QOR of that budget; the 0.05 QOR spend also counts its transferred value. As a result,
 the value budget—not the nominal 200-transaction limit—usually caps the number of attempts. When
-the window expires or its usable budget is spent, the page says that the stolen key's attempt budget
-reopens in about seven hours. Maintenance reopens a window only when it is missing, expired or has
-fewer than 2,000 blocks remaining. It does not replenish an exhausted transaction or value counter.
+the window expires or its usable budget is spent, the page says maintenance can reopen an exhausted
+window after the hourly cooldown. Missing or expired windows, or ones with fewer than 2,000 blocks
+remaining, are reopened unconditionally. Otherwise, maintenance reopens an exhausted window when
+its transaction counter reaches zero or its remaining value falls below the cost of one page
+transaction (16,500 uQOR). Reopening due to exhaustion is deferred while more than 14,820 blocks
+remain (2,460 blocks, about an hour, since the last opening). If frozen, maintenance also waits for
+enough value to cover the 800,000-gas unfreeze transaction (88,000 uQOR). This limits replenishment
+to at most one 0.3 QOR window budget per hour; window value includes transaction values and maximum
+gas charges.
 
 This bounds ordinary-key loss; it does not detect a compromise. The test uses faucet QOR only.
 
 ## Maintenance
 
 The GitHub Actions workflow [`.github/workflows/drain-demo.yml`](../.github/workflows/drain-demo.yml)
-runs every 30 minutes and on manual dispatch. It needs these repository secrets:
+runs every 10 minutes and on manual dispatch. It needs these repository secrets:
 
 - `DEMO_PQC_RECOVERY_CODE`: the demo account's native ML-DSA-87 recovery code.
 - `DEMO_TREASURY_PQ_KEY`: JSON with `publicKey` and `secretKey` hex fields for the treasury's
@@ -115,10 +120,13 @@ these values plus the intentionally public EVM private key. Never commit this se
 deployment JSON intentionally publishes only the everyday EVM key and its public addresses.
 
 `maintain` reads the public EVM key from the deployment record and the two secrets from its
-environment. It opens a new treasury-only EVM window only when the current one is absent, expired or
-under 2,000 blocks from expiry. If the treasury is frozen, it signs `unfreezePQ` with the treasury
-key and sends it from the demo account. It prints one status line and never prints key material.
-Missing GitHub secrets make the workflow skip with a notice.
+environment. It opens a treasury-only EVM window when the current one is missing, expired, under
+2,000 blocks from expiry, or exhausted (zero transactions or less than one page transaction's gas
+budget remaining). Exhaustion-triggered reopens are limited to once per hour by waiting until at
+least 2,460 blocks have passed since the current window opened. A frozen treasury is unfreezed with
+the enrolled PQ key once the window can cover that transaction. It prints one status line, warns
+when the demo account's EVM balance is below 2 QOR, and never prints key material. Missing GitHub
+secrets make the workflow skip with a notice.
 
 ## Re-running setup
 

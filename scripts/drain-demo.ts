@@ -44,6 +44,9 @@ const NATIVE: Hex = "0x0000000000000000000000000000000000000000";
 const DEAD: Hex = "0x000000000000000000000000000000000000dEaD";
 const FEE = parseGwei("150");
 const DEMO_FEE = parseGwei("110");
+const PAGE_GAS_BUDGET_UQOR = (150_000n * DEMO_FEE + 999_999_999_999n) / 1_000_000_000_000n;
+const UNFREEZE_GAS = 800_000n;
+const UNFREEZE_GAS_BUDGET_UQOR = (UNFREEZE_GAS * DEMO_FEE + 999_999_999_999n) / 1_000_000_000_000n;
 const SECRETS_DIR = `${homedir()}/.tripwire-secrets`;
 const SECRETS_PATH = `${SECRETS_DIR}/drain-demo.json`;
 const DEPLOYMENT_PATH = "deployments/drain-demo.json";
@@ -495,9 +498,26 @@ async function maintain() {
   if (!(await read<boolean>(record.treasury, "isPqKey", [keyHash]))) throw new Error("the supplied PQ key is not enrolled in this treasury");
   if (account.address.toLowerCase() !== record.demoAccount.address.toLowerCase()) throw new Error("published EVM key does not match the deployment record");
 
+  const frozen = await read<boolean>(record.treasury, "frozen");
   const window = await evmWindowStatus({ rest: REST, address: unifiedAccount.cosmos });
   const actions: string[] = [];
-  if (!window.found || Number(window.remainingBlocks) < 2000) {
+  const remainingBlocks = Number(window.remainingBlocks);
+  const remainingValue = window.found ? BigInt(window.remainingValue) : 0n;
+  const remainingTxs = window.found ? BigInt(window.remainingTxs) : 0n;
+  const expiryReopen = !window.found || remainingBlocks < 2000;
+  const budgetExhausted = window.found && (
+    remainingTxs === 0n
+    || remainingValue < PAGE_GAS_BUDGET_UQOR
+    || (frozen && remainingValue < UNFREEZE_GAS_BUDGET_UQOR)
+  );
+  const exhaustionReopenDeferred = budgetExhausted && !expiryReopen
+    && remainingBlocks > record.window.blocks - 2460;
+
+  if (exhaustionReopenDeferred) {
+    console.log("::notice::EVM window exhaustion reopen deferred until the one-hour cooldown has passed.");
+  }
+
+  if (expiryReopen || (budgetExhausted && !exhaustionReopenDeferred)) {
     const output = runWindow("open", {
       ...process.env,
       PRIVATE_KEY: record.demoAccount.privateKey,
@@ -516,14 +536,14 @@ async function maintain() {
     actions.push(`window opened ${openedHash(output) ?? "without returned hash"}`);
   }
 
-  if (await read<boolean>(record.treasury, "frozen")) {
+  if (frozen && !exhaustionReopenDeferred) {
     const dl = deadline();
     const nonce = await read<bigint>(record.treasury, "nonce");
     const digest = await read<Hex>(record.treasury, "unfreezeDigest", [nonce, dl]);
     const signature = signDigest(key.secretKey, digest);
     const data = call("unfreezePQ", [ { deadline: dl, pubkeys: [publicKey], sigs: [signature] } ]);
     const tx = await createWalletClientFor(account).sendTransaction({
-      to: record.treasury, data, gas: 800_000n, maxFeePerGas: DEMO_FEE, maxPriorityFeePerGas: 0n,
+      to: record.treasury, data, gas: UNFREEZE_GAS, maxFeePerGas: DEMO_FEE, maxPriorityFeePerGas: 0n,
     });
     const receipt = await pub.waitForTransactionReceipt({ hash: tx, timeout: 120_000 });
     if (receipt.status !== "success" || await read<boolean>(record.treasury, "frozen")) throw new Error(`unfreeze failed: ${tx}`);
@@ -532,19 +552,22 @@ async function maintain() {
     actions.push(`unfreeze tx ${tx}`);
   }
 
-  const [balance, remaining, cap, frozen, level, period, usage, block] = await Promise.all([
+  const [balance, remaining, cap, level, period, usage, block, accountBalance] = await Promise.all([
     pub.getBalance({ address: record.treasury }),
     read<bigint>(record.treasury, "remainingAllowance", [NATIVE]),
     read<bigint>(record.treasury, "currentCap", [NATIVE]),
-    read<boolean>(record.treasury, "frozen"),
     read<number>(record.treasury, "level"),
     read<bigint>(record.treasury, "period"),
     read<readonly [bigint, bigint]>(record.treasury, "windows", [NATIVE]),
     pub.getBlock(),
+    pub.getBalance({ address: account.address }),
   ]);
   const [windowStart, windowSpent] = usage;
   const spentToday = block.timestamp < windowStart + period ? windowSpent : 0n;
   const currentWindow = await evmWindowStatus({ rest: REST, address: unifiedAccount.cosmos });
+  if (accountBalance < parseEther("2")) {
+    console.log(`::warning::Demo account EVM balance is below 2 QOR (${formatEther(accountBalance)} QOR).`);
+  }
   console.log(`${actions.length ? actions.join("; ") : "nothing to do"} | balance ${formatEther(balance)} QOR | spent today ${formatEther(spentToday)} QOR | frozen ${frozen ? "yes" : "no"} | level ${level} | allowance ${formatEther(cap)} cap / ${formatEther(remaining)} left | window ${currentWindow.found ? `${currentWindow.remainingBlocks} blocks` : "none"}`);
 }
 

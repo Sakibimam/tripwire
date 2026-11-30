@@ -45,7 +45,11 @@ export function decodeFailure(error: unknown): string {
       const decoded = decodeErrorResult({ abi: treasuryErrors, data });
       if (decoded.errorName === "OverCap") {
         const [requested, remaining] = decoded.args as readonly [bigint, bigint];
-        return `OverCap: ${formatEther(requested)} QOR requested, ${formatEther(remaining)} QOR remaining`;
+        const requestedQor = formatEther(requested);
+        if (remaining === 0n) {
+          return `Refused by the treasury's limit (OverCap): ${requestedQor} QOR requested; the everyday key has used its whole limit for this period`;
+        }
+        return `Refused by the treasury's limit (OverCap): ${requestedQor} QOR requested, ${formatEther(remaining)} QOR of the everyday limit left this period`;
       }
       const messages: Record<string, string> = {
         NotOwner: "only the owner can call this",
@@ -67,6 +71,13 @@ export function decodeFailure(error: unknown): string {
 
   const value = error as { shortMessage?: string; details?: string; message?: string } | null;
   return String(value?.shortMessage ?? value?.details ?? value?.message ?? error ?? "unknown transaction error").split("\n")[0];
+}
+
+export function explainRefusal(action: "elsewhere" | "treasury", nodeMessage: string): string {
+  if (action === "elsewhere") {
+    return `Refused by Diana before inclusion: this account's EVM window allows only the demo treasury as a recipient. Node said: ${nodeMessage}`;
+  }
+  return `Refused by Diana before inclusion. Node said: ${nodeMessage}`;
 }
 
 export function classifyTransaction(input: {

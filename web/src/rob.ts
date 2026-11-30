@@ -5,7 +5,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import deploymentFile from "../../deployments/drain-demo.json";
 import { diana, pub } from "./chain";
 import { h, link, sectionHeading } from "./dom";
-import { classifyTransaction, decodeFailure, type TransactionOutcome } from "./rob-model";
+import { classifyTransaction, decodeFailure, explainRefusal, type TransactionOutcome } from "./rob-model";
 
 type DemoDeployment = {
   chainId: number;
@@ -33,6 +33,7 @@ const REST = "https://api-testnet.qore.host";
 const FEE = 110_000_000_000n;
 const GAS = 150_000n;
 const GAS_BUDGET_UQOR = (GAS * FEE + 999_999_999_999n) / 1_000_000_000_000n;
+const BUDGET_NOTICE = "The stolen key's EVM window budget is used up; maintenance checks every 10 minutes and can reopen an exhausted window after the hourly cooldown.";
 const read = <T>(functionName: string, args: unknown[] = []) =>
   pub.readContract({ address: deployment.treasury, abi: treasuryAbi, functionName, args } as never) as Promise<T>;
 const qor = (wei: bigint) => `${Number(formatEther(wei)).toLocaleString("en", { maximumFractionDigits: 4 })} QOR`;
@@ -105,11 +106,11 @@ export function robDemoSection() {
         };
         if (!lastWindow?.found) {
           windowBox.textContent = "EVM window: none.";
-          budgetNotice.textContent = "The stolen key's budget for attempts is used up; it reopens within about 7 hours.";
+          budgetNotice.textContent = BUDGET_NOTICE;
         } else {
           windowBox.textContent = `EVM window: ${lastWindow.remainingBlocks.toLocaleString()} blocks · ${lastWindow.remainingTxs.toLocaleString()} transactions · ${uqor(lastWindow.remainingValue.toString())} value left.`;
           if (!lastWindow.live || lastWindow.remainingBlocks === 0n || lastWindow.remainingTxs === 0n || lastWindow.remainingValue < GAS_BUDGET_UQOR) {
-            budgetNotice.textContent = "The stolen key's budget for attempts is used up; it reopens within about 7 hours.";
+            budgetNotice.textContent = BUDGET_NOTICE;
           }
         }
       } catch {
@@ -121,7 +122,7 @@ export function robDemoSection() {
     }
   }
 
-  async function attempt(label: string, to: Hex, data?: Hex, value = 0n) {
+  async function attempt(label: string, to: Hex, data?: Hex, value = 0n, refusalAction: "elsewhere" | "treasury" = "treasury") {
     let simulationError: unknown;
     if (data) {
       try { await pub.call({ account: deployment.demoAccount.address, to, data, value }); }
@@ -147,11 +148,14 @@ export function robDemoSection() {
     } catch (error) {
       outcome = classifyTransaction({ error });
     }
+    if (outcome.type === "refused before inclusion") {
+      outcome = { ...outcome, reason: explainRefusal(refusalAction, outcome.reason) };
+    }
     sessionLog.unshift({ label, outcome });
     sessionLog.splice(8);
     renderLog();
     if (outcome.type === "refused before inclusion" && /window|budget|target|expired|expiry/i.test(outcome.reason)) {
-      budgetNotice.textContent = "The stolen key's budget for attempts is used up; it reopens within about 7 hours.";
+      budgetNotice.textContent = BUDGET_NOTICE;
     }
     await refreshStatus();
   }
@@ -203,8 +207,8 @@ export function robDemoSection() {
       attempt("Raise the cap to 1 QOR with empty authorization", deployment.treasury,
         encodeFunctionData({ abi: treasuryAbi, functionName: "setCapPQ", args: [NATIVE, parseEther("1"), parseEther("1"), emptyAuth()] })))),
     h("div", { class: "card" }, h("h3", {}, "Send the account's own QOR elsewhere"), h("p", {}, "A plain account transfer is outside the treasury-only window."), runButton("Send 0.01 QOR elsewhere", () =>
-      attempt("Plain 0.01 QOR transfer to the fixed burn address", DEAD, undefined, parseEther("0.01")))),
-    h("div", { class: "card" }, h("h3", {}, "Freeze it"), h("p", {}, "Freezing stops everyday spending. Only a post-quantum key can lift the freeze; the maintenance bot does so within about 30 minutes."), runButton("Freeze it", () =>
+      attempt("Plain 0.01 QOR transfer to the fixed burn address", DEAD, undefined, parseEther("0.01"), "elsewhere"))),
+    h("div", { class: "card" }, h("h3", {}, "Freeze it"), h("p", {}, "Freezing stops everyday spending. Only a post-quantum key can lift the freeze; maintenance checks every 10 minutes and can reopen exhausted windows after the hourly cooldown."), runButton("Freeze it", () =>
       attempt("Freeze the treasury", deployment.treasury, encodeFunctionData({ abi: treasuryAbi, functionName: "freeze" })))));
 
   void refreshStatus();
