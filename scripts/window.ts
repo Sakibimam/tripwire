@@ -9,7 +9,8 @@
  * Usage (see README):
  *   pnpm window status     show the account, its PQC key and its window
  *   pnpm window register   register the account's ML-DSA-87 key (once)
- *   pnpm window open       open a window sized for a few deploys
+ *   pnpm window open       open a window sized for a few deploys; QORE_WINDOW_TARGETS=0x..,0x.. limits it
+ *                          to calls to those contracts (use this for everything after the deploy)
  *   pnpm window recovery-code   print a new PQC recovery code (QRC1)
  *
  * The account comes from QORE_MNEMONIC (BIP-44 m/44'/60'/0'/0/0), whose
@@ -111,6 +112,7 @@ async function status(): Promise<void> {
     console.log(
       `window:   ${w.live ? "live" : "not usable"}; ${w.remainingBlocks} blocks, ${w.remainingTxs} txs, ${w.remainingValue} uqor left`,
     );
+    console.log(`targets:  ${w.allowedTargets.length ? w.allowedTargets.join(", ") : "any"}`);
   }
 }
 
@@ -157,9 +159,13 @@ async function open(): Promise<void> {
   // (tools commonly set the cap near twice the 100 gwei base fee).
   const perTx = evmWindowCost({ gas: 3_000_000n, maxFeePerGas: 250_000_000_000n });
   const maxValue = BigInt(process.env.QORE_WINDOW_MAX_UQOR ?? (perTx * maxTxs).toString());
-  const msg = openEvmWindowMsg({ sender: acc.cosmos, blocks, maxTxs, maxValue });
+  // QORE_WINDOW_TARGETS (0x addresses, comma separated, at most 16) narrows the window to transactions sent to
+  // those contracts; the chain then refuses any other recipient and any contract creation. Unset leaves it open.
+  const allowedTargets = (process.env.QORE_WINDOW_TARGETS ?? "").split(",").map((t) => t.trim()).filter(Boolean);
+  const msg = openEvmWindowMsg({ sender: acc.cosmos, blocks, maxTxs, maxValue, ...(allowedTargets.length ? { allowedTargets } : {}) });
   console.log(`opened: ${await broadcast(acc, "hybrid", [msg])}`);
   console.log(`window: ${blocks} blocks, ${maxTxs} txs, ${maxValue} uqor (value plus fees)`);
+  console.log(`targets: ${allowedTargets.length ? allowedTargets.join(", ") : "any (set QORE_WINDOW_TARGETS to narrow it)"}`);
   console.log("Opening advanced the account's nonce; deploy now.");
 }
 

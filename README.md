@@ -187,6 +187,21 @@ On QoreChain every EVM transaction needs the sender to have a registered ML-DSA-
 *EVM window* (a scoped, time-limited authorisation opened with a hybrid signature). The window
 authorises the sender; it is not what protects the vault. The vault's own `pqcVerify` check is.
 
+**A window limited to the treasury contracts.** A deploy creates contracts, so its window cannot be
+narrowed to a target. Everything after it can: `QORE_WINDOW_TARGETS=0x…,0x…` opens a window that
+admits only transactions sent to those addresses. Run on Diana by `scripts/window-scope.ts`
+(record: [`deployments/window-scope.json`](deployments/window-scope.json)):
+
+| Step | Result |
+|---|---|
+| Window opened for 3 transactions, targets `TripwireTreasury` and `TripwireTreasuryFactory` only | native tx `843F0C79B12586D0E8D0CE64E041A41DBC6B9283577AFD914D9558C11C7CD6CF` |
+| 0.001 QOR sent to the treasury `0x8526…5c4a` | accepted: `0x46896f2f4c8eef972564cba35d8fad2efdd305e58e0c5a4a99794e7511315ee2`, block 11000793, status 1 |
+| A transaction from the same account to an address not on the list | refused before inclusion: "the window does not list 0x326d…aE50 as an allowed recipient" |
+
+The limit is on where the sending account's transactions may go. It does not limit what the treasury
+then pays out or which contracts the treasury itself calls; the treasury's limits and `pqcVerify`
+checks do that.
+
 ```sh
 pnpm install
 export PRIVATE_KEY=0x...  QORE_PQC_RECOVERY_CODE=...   # or QORE_MNEMONIC; never commit these

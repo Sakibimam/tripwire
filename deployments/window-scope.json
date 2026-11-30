@@ -1,0 +1,24 @@
+{
+  "chainId": 9800,
+  "account": "0x326d18aA814546447f66fDaDce9013Ca3034aE50",
+  "native": "qor1xfk3325pg4ryglmxlkkuayqnegcrftjs0q7y7q",
+  "openTx": "843F0C79B12586D0E8D0CE64E041A41DBC6B9283577AFD914D9558C11C7CD6CF",
+  "allowedTargets": [
+    "0x8526b5e38e2118a62bbaeb49043c4357f7845c4a",
+    "0xadd0cbe91e1b1f866fa8e476ec53da9325b657c0"
+  ],
+  "inside": {
+    "to": "0x8526b5e38e2118a62bbaeb49043c4357f7845c4a",
+    "accepted": true,
+    "tx": "0x46896f2f4c8eef972564cba35d8fad2efdd305e58e0c5a4a99794e7511315ee2",
+    "block": 11000793,
+    "treasuryBalanceBefore": "2590000000000000000",
+    "treasuryBalanceAfter": "2591000000000000000"
+  },
+  "outside": {
+    "to": "0x326d18aA814546447f66fDaDce9013Ca3034aE50",
+    "accepted": false,
+    "reason": "failed to broadcast transaction: the EVM authorisation window for qor1xfk3325pg4ryglmxlkkuayqnegcrftjs0q7y7q does not admit this transaction: the window does not list 0x326d18aA814546447f66fDaDce9013Ca3034aE50 as an allowed recipient: EVM authorisation window exhausted: EVM authorisation window exhausted [cosmossdk.io/errors@v1.0.2/errors.go:77]"
+  },
+  "txsLeftAfter": 2
+}
