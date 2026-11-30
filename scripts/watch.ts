@@ -27,6 +27,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createWalletClient, formatEther, http, parseAbi, type Hex, type Log } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { diana, pub } from "./lib";
+import { failedEvmTxs, searchSender, toQor1, topHeight } from "./probe";
 
 const abi = parseAbi([
   // TripwireVault
@@ -50,6 +51,7 @@ const abi = parseAbi([
 ]);
 const readAbi = parseAbi([
   "function registry() view returns (address)",
+  "function owner() view returns (address)",
   "function guardian() view returns (address)",
   "function frozen() view returns (bool)",
   "function freeze()",
@@ -207,8 +209,19 @@ async function main() {
   const registries = new Set(registryOf.values());
   const addresses = [...vaults, ...registries];
 
+  // Probe alarm: the everyday (owner) key of each watched treasury, looked up in the native index.
+  const owners = new Map<Hex, string>();
+  for (const v of vaults) {
+    try { owners.set(v, toQor1(await pub.readContract({ address: v, abi: readAbi, functionName: "owner" }))); } catch { /* not a treasury or vault with an owner */ }
+  }
   const stateFile = process.env.WATCH_STATE_FILE?.trim();
-  const saved = stateFile && existsSync(stateFile) ? (JSON.parse(readFileSync(stateFile, "utf8")) as { next?: string }).next : undefined;
+  const state = stateFile && existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) as { next?: string; probe?: Record<string, number> } : {};
+  const saved = state.next;
+  const probeFrom: Record<string, number> = { ...(state.probe ?? {}) };
+  for (const [v, q] of owners) {
+    if (probeFrom[v] !== undefined || process.env.WATCH_FROM_BLOCK) continue;
+    try { probeFrom[v] = topHeight(await searchSender(NATIVE_RPC, q)); } catch { probeFrom[v] = 0; }
+  }
   let next = process.env.WATCH_FROM_BLOCK ? BigInt(process.env.WATCH_FROM_BLOCK) : saved ? BigInt(saved) : await pub.getBlockNumber();
   const once = process.env.WATCH_ONCE === "1";
   const interval = Number(process.env.WATCH_INTERVAL_MS ?? 5000);
@@ -231,10 +244,24 @@ async function main() {
         }
         // Freeze first: it is the part that limits a loss. Then deliver; the position only moves
         // once delivery succeeded, so an alert that could not be sent is sent again next time.
+        const probed: Record<string, number> = {};
+        for (const [v, q] of owners) {
+          let page;
+          try { page = await searchSender(NATIVE_RPC, q); } catch (e) { console.error(`[PROBE] ${(e as Error).message}`); continue; }
+          for (const p of failedEvmTxs(page, probeFrom[v] ?? 0)) {
+            probed[v] = Math.max(probed[v] ?? 0, p.height);
+            const tx = await pub.getTransaction({ hash: p.evmHash }).catch(() => undefined);
+            if (tx?.to?.toLowerCase() !== v) continue;
+            alerts.push({ severity: "urgent", contract: v, tx: p.evmHash, block: BigInt(p.height),
+              text: "The everyday key sent a transaction this treasury refused. Someone may be testing a stolen key" });
+            urgent.add(v);
+          }
+        }
         for (const v of urgent) await freezeIfGuardian(v);
         await deliver(alerts);
+        Object.assign(probeFrom, probed);
         next = to + 1n;
-        if (stateFile) writeFileSync(stateFile, JSON.stringify({ next: next.toString() }) + "\n");
+        if (stateFile) writeFileSync(stateFile, JSON.stringify({ next: next.toString(), probe: probeFrom }) + "\n");
       }
     } catch (e) {
       if (once) throw e;

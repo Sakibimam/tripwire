@@ -147,7 +147,11 @@ else) and what a treasury needs on top:
 treasury only on the canonical registry and a rehearsal only on a registry it made itself, by
 comparing addresses; its constructor checks the registry's `isCanonical()` once at deployment. `scripts/watch.ts` reads
 a treasury's events, delivers alerts to Telegram, a webhook or GitHub issues, and can freeze as the
-guardian. It is a script, not a hosted service: it runs on a machine someone keeps up, or every
+guardian. It also runs a **probe alarm**: a refused transaction emits no event, so a thief testing a
+stolen everyday key is invisible to an event watcher. The watcher reads the everyday key's
+transactions from QoreChain's `tx_search` index (`scripts/probe.ts`) and raises every one the
+treasury refused as urgent, which also triggers the guardian freeze. Run against the Rob demo on
+30 Nov it reported each refused attempt with its receipt. It is a script, not a hosted service: it runs on a machine someone keeps up, or every
 30 minutes as a GitHub Action (`.github/workflows/watch.yml`, alerts only).
 
 | | Diana address |

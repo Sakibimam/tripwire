@@ -86,7 +86,7 @@ export function limits(repo: string) {
   return h("section", { id: "limits", class: "limits-section" },
     sectionHeading("What Tripwire doesn’t do", "Straight answers, before you rely on it"),
     h("ul", { class: "limits-list" },
-      item("It doesn’t spot a quiet theft.", "It limits what a stolen key can take. The watcher script can alert you, but only while someone keeps it running."),
+      item("It can’t spot a quiet thief.", "A thief who stays inside the limit looks exactly like you. One who tries anything more gets refused, and the watcher sees the refusal, alerts you and can freeze the treasury. The watcher is a script: it works while someone keeps it running."),
       item("It can’t bring back lost keys.", "If every quantum-safe key is gone, the funds above the limit stay locked forever."),
       item("It is testnet only.", "Everything runs on QoreChain’s Diana testnet with free test coins."),
       item("It has no human audit.", "It has had an AI attack review, with every finding replayed as a test. No person has audited it.")),
