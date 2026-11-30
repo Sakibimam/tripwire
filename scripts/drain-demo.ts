@@ -518,16 +518,24 @@ async function maintain() {
   }
 
   if (expiryReopen || (budgetExhausted && !exhaustionReopenDeferred)) {
-    const output = runWindow("open", {
+    const open = (maxTxs: number, maxValue: number) => runWindow("open", {
       ...process.env,
       PRIVATE_KEY: record.demoAccount.privateKey,
       QORE_PQC_RECOVERY_CODE: secrets.recoveryCode,
     }, {
       QORE_WINDOW_TARGETS: record.treasury,
       QORE_WINDOW_BLOCKS: String(record.window.blocks),
-      QORE_WINDOW_TXS: String(record.window.maxTxs),
-      QORE_WINDOW_MAX_UQOR: String(record.window.maxValue),
+      QORE_WINDOW_TXS: String(maxTxs),
+      QORE_WINDOW_MAX_UQOR: String(maxValue),
     });
+    let output: string;
+    // The first window (200 transactions, 300,000 uqor) is proven on Diana; fall back to it if the
+    // chain refuses the larger budget in the record, so a bad setting cannot leave the demo shut.
+    try { output = open(record.window.maxTxs, record.window.maxValue); }
+    catch (error) {
+      console.log(`::warning::opening a ${record.window.maxTxs}-transaction, ${record.window.maxValue} uqor window failed (${String((error as Error).message).split("\n")[0]}); retrying with 200 transactions and 300,000 uqor.`);
+      output = open(200, 300_000);
+    }
     record.transactions.maintenanceWindows = [
       ...(Array.isArray(record.transactions.maintenanceWindows) ? record.transactions.maintenanceWindows as unknown[] : []),
       { nativeTx: openedHash(output), output, at: new Date().toISOString() },
